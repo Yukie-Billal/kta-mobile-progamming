@@ -119,6 +119,9 @@ interface SupabaseApiService {
     suspend fun getProfiles(): List<ProfileDto>
 
     @GET("rest/v1/profiles?select=*")
+    suspend fun getProfileById(@Query("id") idQuery: String): List<ProfileDto>
+
+    @GET("rest/v1/profiles?select=*")
     suspend fun queryProfiles(@Query("or") orQuery: String): List<ProfileDto>
 
     @POST("rest/v1/profiles")
@@ -176,9 +179,19 @@ object SupabaseClient {
     private val okHttpClient = OkHttpClient.Builder()
         .addInterceptor { chain ->
             val original = chain.request()
+            val path = original.url.encodedPath
+            val isPublicAuth = path.contains("auth/v1/token") || path.contains("auth/v1/signup")
+
+            val token = TokenManager.getToken()
+            val authHeaderValue = if (!isPublicAuth && !token.isNullOrBlank()) {
+                "Bearer $token"
+            } else {
+                "Bearer $SUPABASE_ANON_KEY"
+            }
+
             val request = original.newBuilder()
                 .header("apikey", SUPABASE_ANON_KEY)
-                .header("Authorization", "Bearer $SUPABASE_ANON_KEY")
+                .header("Authorization", authHeaderValue)
                 .header("Content-Type", "application/json")
                 .method(original.method, original.body)
                 .build()

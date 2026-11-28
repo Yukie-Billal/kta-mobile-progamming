@@ -71,7 +71,7 @@ fun AuthScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLoginSubmit: (emailOrPhone: String, passwordInput: String, onError: (String) -> Unit) -> Unit,
-    onRegisterSubmit: (name: String, phone: String, rwUnitId: String, address: String) -> Unit,
+    onRegisterSubmit: (name: String, phone: String, password: String, rwUnitId: String, address: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isRegisterView by remember { mutableStateOf(false) }
@@ -87,8 +87,8 @@ fun AuthScreen(
                 isDarkTheme = isDarkTheme,
                 onToggleTheme = onToggleTheme,
                 onBackToLogin = { isRegisterView = false },
-                onRegisterSubmit = { name, phone, rwUnit, address ->
-                    onRegisterSubmit(name, phone, rwUnit, address)
+                onRegisterSubmit = { name, phone, password, rwUnit, address ->
+                    onRegisterSubmit(name, phone, password, rwUnit, address)
                     isRegisterView = false
                 }
             )
@@ -110,8 +110,8 @@ private fun LoginView(
     onLoginSubmit: (emailOrPhone: String, passwordInput: String, onError: (String) -> Unit) -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
-    var phoneOrEmailInput by remember { mutableStateOf("0812-2345-6789") }
-    var passwordInput by remember { mutableStateOf("123456") }
+    var phoneOrEmailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -374,7 +374,7 @@ private fun RegisterView(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onBackToLogin: () -> Unit,
-    onRegisterSubmit: (name: String, phone: String, rwUnit: String, address: String) -> Unit
+    onRegisterSubmit: (name: String, phone: String, password: String, rwUnit: String, address: String) -> Unit
 ) {
     var nameInput by remember { mutableStateOf("Bapak Ahmad Fauzi") }
     var phoneInput by remember { mutableStateOf("0813-9876-5432") }
@@ -628,6 +628,7 @@ private fun RegisterView(
                     onRegisterSubmit(
                         nameInput.ifBlank { "Bapak Ahmad Fauzi" },
                         phoneInput.ifBlank { "0813-9876-5432" },
+                        passwordInput,
                         selectedRwUnit,
                         addressInput.ifBlank { "Jl. Cikoneng No. 22" }
                     )
@@ -676,6 +677,6 @@ private fun RegisterView(
 @Composable
 fun AuthScreenPreview() {
     BankSampahTheme {
-        AuthScreen(isDarkTheme = false, onToggleTheme = {}, onLoginSubmit = { _, _, _ -> }, onRegisterSubmit = { _, _, _, _ -> })
+        AuthScreen(isDarkTheme = false, onToggleTheme = {}, onLoginSubmit = { _, _, _ -> }, onRegisterSubmit = { _, _, _, _, _ -> })
     }
 }

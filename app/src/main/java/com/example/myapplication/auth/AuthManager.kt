@@ -8,6 +8,7 @@ import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.remote.AuthRequestDto
 import com.example.myapplication.data.remote.ProfileDto
 import com.example.myapplication.data.remote.SupabaseClient
+import com.example.myapplication.data.remote.TokenManager
 import com.example.myapplication.data.repository.UserRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,12 @@ class AuthManager private constructor(context: Context) {
     private val _isDarkTheme = MutableStateFlow<Boolean>(false)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
+    // Brute-force protection tracking
+    private var failedAttemptsCount = 0
+    private var lockoutEndTime = 0L
+
     init {
+        TokenManager.init(context.applicationContext)
         scope.launch {
             val defaultUser = db.userDao().getUserByIdSync("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")?.toDomainModel()
             if (defaultUser != null) {
@@ -53,6 +59,21 @@ class AuthManager private constructor(context: Context) {
 
     fun loginWithEmailOrPhone(input: String, passwordInput: String, onResult: (Boolean, String?) -> Unit) {
         scope.launch {
+            val currentTime = System.currentTimeMillis()
+            if (failedAttemptsCount >= 5) {
+                val remainingMillis = lockoutEndTime - currentTime
+                if (remainingMillis > 0) {
+                    val remainingSec = (remainingMillis + 999) / 1000
+                    _isLoggedIn.value = false
+                    onResult(false, "Terlalu banyak percobaan gagal. Percobaan login diblokir selama $remainingSec detik.")
+                    return@launch
+                } else {
+                    // Lockout period expired, reset counters
+                    failedAttemptsCount = 0
+                    lockoutEndTime = 0L
+                }
+            }
+
             val cleanInput = input.trim().lowercase().replace("-", "").replace(" ", "")
 
             if (cleanInput.isBlank()) {
@@ -67,91 +88,101 @@ class AuthManager private constructor(context: Context) {
                 return@launch
             }
 
-            try {
-                // 1. Authenticate with Supabase GoTrue Auth API (/auth/v1/token)
-                val isEmail = input.contains("@")
-                val authReq = if (isEmail) {
-                    AuthRequestDto(email = input.trim(), password = passwordInput)
-                } else {
-                    AuthRequestDto(phone = input.trim(), password = passwordInput)
-                }
-
-                val authRes = try {
-                    SupabaseClient.apiService.loginAuth(authReq)
-                } catch (e: Exception) {
-                    null
-                }
-
-                val authUserId = authRes?.user?.id
-
-                // 2. Query Supabase remote profiles table
-                val remoteProfiles = SupabaseClient.apiService.getProfiles()
-                val remoteMatch = remoteProfiles.firstOrNull { dto ->
-                    val dtoPhoneClean = (dto.phoneNumber ?: "").replace("-", "").replace(" ", "")
-                    val dtoNameClean = dto.fullName.lowercase().replace(" ", "")
-                    (authUserId != null && dto.id == authUserId) ||
-                            (dtoPhoneClean.isNotBlank() && dtoPhoneClean == cleanInput) ||
-                            (dtoNameClean.isNotBlank() && (cleanInput.contains(dtoNameClean) || dtoNameClean.contains(cleanInput))) ||
-                            (dto.id.isNotBlank() && dto.id == cleanInput)
-                }
-
-                if (remoteMatch != null) {
-                    val domainRole = when (remoteMatch.role.lowercase()) {
-                        "petugas" -> UserRole.PETUGAS_LAPANGAN
-                        "admin" -> UserRole.ADMIN_GUDANG
-                        "super_admin" -> UserRole.SUPER_ADMIN
-                        else -> UserRole.WARGA
-                    }
-
-                    val matchedUser = User(
-                        id = remoteMatch.id,
-                        name = remoteMatch.fullName,
-                        email = "${remoteMatch.fullName.lowercase().replace(" ", "")}@bsb.id",
-                        phone = remoteMatch.phoneNumber ?: input,
-                        role = domainRole,
-                        rwUnitId = remoteMatch.rwUnit ?: "rw_05_sukajadi",
-                        balance = remoteMatch.currentBalance,
-                        totalWasteKg = 42.5,
-                        address = remoteMatch.address ?: "Bandung Raya"
-                    )
-
-                    userRepository.saveUser(matchedUser)
-                    _currentUser.value = matchedUser
-                    _activeRole.value = domainRole
-                    _isLoggedIn.value = true
-                    onResult(true, null)
-                    return@launch
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-
-            // 3. Check local Room users matching exact phone/email/name
-            val allUsers = db.userDao().getAllUsersSync()
-            val localMatch = allUsers.firstOrNull { user ->
-                val phoneClean = user.phone.replace("-", "").replace(" ", "")
-                val emailClean = user.email.lowercase().replace("-", "").replace(" ", "")
-                val nameClean = user.name.lowercase().replace(" ", "")
-                phoneClean == cleanInput ||
-                        emailClean.contains(cleanInput) ||
-                        cleanInput.contains(nameClean) ||
-                        nameClean.contains(cleanInput)
-            }?.toDomainModel()
-
-            if (localMatch != null) {
-                _currentUser.value = localMatch
-                _activeRole.value = localMatch.role
-                _isLoggedIn.value = true
-                onResult(true, null)
+            // 1. Authenticate STRICTLY with Supabase GoTrue Auth API (/auth/v1/token)
+            val isEmail = input.contains("@")
+            val authReq = if (isEmail) {
+                AuthRequestDto(email = input.trim(), password = passwordInput)
             } else {
-                // STRICT LOGIN FAIL: Credentials not found in Supabase or local DB!
-                _isLoggedIn.value = false
-                onResult(false, "Akun '$input' tidak terdaftar! Silakan periksa nomor WhatsApp/email Anda atau daftar nasabah baru.")
+                AuthRequestDto(phone = input.trim(), password = passwordInput)
             }
+
+            val authRes = try {
+                SupabaseClient.apiService.loginAuth(authReq)
+            } catch (e: Exception) {
+                null
+            }
+
+            val authUserId = authRes?.user?.id
+            val accessToken = authRes?.accessToken
+
+            if (authUserId.isNullOrBlank() || accessToken.isNullOrBlank()) {
+                failedAttemptsCount++
+                if (failedAttemptsCount >= 5) {
+                    lockoutEndTime = System.currentTimeMillis() + 30000L
+                    _isLoggedIn.value = false
+                    onResult(false, "Terlalu banyak percobaan gagal. Percobaan login diblokir selama 30 detik.")
+                } else {
+                    _isLoggedIn.value = false
+                    onResult(false, "Email/No. HP atau Kata Sandi salah")
+                }
+                return@launch
+            }
+
+            // Authentication succeeded: reset lockout state and store access_token
+            failedAttemptsCount = 0
+            lockoutEndTime = 0L
+            TokenManager.saveToken(accessToken)
+
+            // 2. Query ONLY the logged-in user's profile using authUserId
+            val remoteProfiles = try {
+                SupabaseClient.apiService.getProfileById("eq.$authUserId")
+            } catch (e: Exception) {
+                emptyList()
+            }
+
+            val remoteMatch = remoteProfiles.firstOrNull()
+            val userEmail = if (isEmail) input.trim() else "${(remoteMatch?.fullName ?: input).lowercase().replace(" ", "")}@bsb.id"
+
+            val matchedUser = if (remoteMatch != null) {
+                val domainRole = when (remoteMatch.role.lowercase()) {
+                    "petugas" -> UserRole.PETUGAS_LAPANGAN
+                    "admin" -> UserRole.ADMIN_GUDANG
+                    "super_admin" -> UserRole.SUPER_ADMIN
+                    else -> UserRole.WARGA
+                }
+
+                User(
+                    id = remoteMatch.id,
+                    name = remoteMatch.fullName,
+                    email = userEmail,
+                    phone = remoteMatch.phoneNumber ?: input,
+                    role = domainRole,
+                    rwUnitId = remoteMatch.rwUnit ?: "rw_05_sukajadi",
+                    balance = remoteMatch.currentBalance,
+                    totalWasteKg = 42.5,
+                    address = remoteMatch.address ?: "Bandung Raya"
+                )
+            } else {
+                User(
+                    id = authUserId,
+                    name = input,
+                    email = userEmail,
+                    phone = if (!isEmail) input else "",
+                    role = UserRole.WARGA,
+                    rwUnitId = "rw_05_sukajadi",
+                    balance = 0.0,
+                    totalWasteKg = 0.0,
+                    address = "Bandung Raya"
+                )
+            }
+
+            userRepository.saveUser(matchedUser)
+            _currentUser.value = matchedUser
+            _activeRole.value = matchedUser.role
+            _isLoggedIn.value = true
+            onResult(true, null)
         }
     }
 
-    fun registerWarga(name: String, email: String, phone: String, rwUnitId: String, address: String, onComplete: () -> Unit) {
+    fun registerWarga(
+        name: String,
+        email: String,
+        phone: String,
+        password: String,
+        rwUnitId: String,
+        address: String,
+        onComplete: () -> Unit = {}
+    ) {
         scope.launch {
             var newUserId = UUID.randomUUID().toString()
 
@@ -159,12 +190,15 @@ class AuthManager private constructor(context: Context) {
                 val signUpRes = SupabaseClient.apiService.signUpAuth(
                     AuthRequestDto(
                         email = email,
-                        password = "Password123!",
+                        password = password,
                         data = mapOf("full_name" to name, "rw_unit" to rwUnitId)
                     )
                 )
                 if (signUpRes.user?.id != null) {
                     newUserId = signUpRes.user.id
+                }
+                if (!signUpRes.accessToken.isNullOrBlank()) {
+                    TokenManager.saveToken(signUpRes.accessToken)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -208,6 +242,8 @@ class AuthManager private constructor(context: Context) {
     }
 
     fun logout() {
+        TokenManager.clearToken()
+        _currentUser.value = null
         _isLoggedIn.value = false
     }
 

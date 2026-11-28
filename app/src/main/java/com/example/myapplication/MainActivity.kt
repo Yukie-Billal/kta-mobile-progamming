@@ -63,8 +63,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            onRegisterSubmit = { name, phone, rwUnitId, address ->
-                                authManager.registerWarga(name, "$name@bsb.id", phone, rwUnitId, address) {}
+                            onRegisterSubmit = { name, phone, password, rwUnitId, address ->
+                                authManager.registerWarga(name, "$name@bsb.id", phone, password, rwUnitId, address) {}
                             }
                         )
                     } else {
