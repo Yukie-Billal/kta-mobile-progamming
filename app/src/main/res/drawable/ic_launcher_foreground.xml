@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Recycling Möbius Arrows (3-Arrow Loop) -->
+    <!-- Top Arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 37,42 C 39,30 46,24 54,24 C 62,24 69,29 73,36 L 77,32 L 72,46 L 59,40 L 64,37 C 61,32 58,29 54,29 C 47,29 42,34 39,43 Z" />
+
+    <!-- Bottom-Right Arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 72,45 C 78,53 80,61 80,68 C 80,75 74,79 66,81 L 67,84 L 52,77 L 59,67 L 61,71 C 67,69 74,65 74,60 C 74,55 69,49 63,46 Z" />
+
+    <!-- Bottom-Left Arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 53,79 C 45,79 36,76 30,69 C 28,61 30,53 36,45 L 32,41 L 46,33 L 53,46 L 48,43 C 43,48 34,54 34,62 C 34,68 40,73 47,74 Z" />
+
+    <!-- Central Bank & Ledger Eco-Coin Badge -->
+    <path
+        android:fillColor="#81C784"
+        android:pathData="M 54,41 A 12,12 0 1,1 53.9,41 Z" />
+
+    <!-- Organic Leaf Inside Coin -->
+    <path
+        android:fillColor="#1B5E20"
+        android:pathData="M 47,58 C 47,49 52,45 59,45 C 59,53 54,58 47,58 Z" />
+
+    <!-- Leaf Vein Highlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 47,58 C 50,54 54,50 59,45 C 57,48 53,53 47,58 Z" />
+
+    <!-- Primary Radiant Sparkle Star ("Bersinar") -->
+    <path
+        android:fillColor="#FFD54F"
+        android:pathData="M 64,33 Q 64,41 72,41 Q 64,41 64,49 Q 64,41 56,41 Q 64,41 64,33 Z" />
+
+    <!-- Secondary Radiant Sparkle Accent -->
+    <path
+        android:fillColor="#FFE082"
+        android:pathData="M 43,34 Q 43,38 47,38 Q 43,38 43,42 Q 43,38 39,38 Q 43,38 43,34 Z" />
+
+</vector>

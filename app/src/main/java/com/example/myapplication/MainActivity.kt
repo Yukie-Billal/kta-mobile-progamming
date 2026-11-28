@@ -1,0 +1,116 @@
+package com.example.myapplication
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.myapplication.auth.AuthManager
+import com.example.myapplication.data.model.UserRole
+import com.example.myapplication.ui.admin.AdminGudangScreen
+import com.example.myapplication.ui.admin.AdminGudangViewModel
+import com.example.myapplication.ui.auth.AuthScreen
+import com.example.myapplication.ui.petugas.PetugasScreen
+import com.example.myapplication.ui.petugas.PetugasViewModel
+import com.example.myapplication.ui.superadmin.SuperAdminScreen
+import com.example.myapplication.ui.superadmin.SuperAdminViewModel
+import com.example.myapplication.ui.theme.BankSampahTheme
+import com.example.myapplication.ui.warga.WargaScreen
+import com.example.myapplication.ui.warga.WargaViewModel
+
+class MainActivity : ComponentActivity() {
+
+    private val wargaViewModel: WargaViewModel by viewModels()
+    private val petugasViewModel: PetugasViewModel by viewModels()
+    private val adminGudangViewModel: AdminGudangViewModel by viewModels()
+    private val superAdminViewModel: SuperAdminViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val context = LocalContext.current
+            val authManager = remember { AuthManager.getInstance(context) }
+            val activeRole by authManager.activeRole.collectAsState()
+            val isLoggedIn by authManager.isLoggedIn.collectAsState()
+            val isDarkTheme by authManager.isDarkTheme.collectAsState()
+
+            BankSampahTheme(darkTheme = isDarkTheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    if (!isLoggedIn) {
+                        AuthScreen(
+                            isDarkTheme = isDarkTheme,
+                            onToggleTheme = { authManager.toggleTheme() },
+                            onLoginSubmit = { input, password, onError ->
+                                authManager.loginWithEmailOrPhone(input, password) { success, err ->
+                                    if (!success && err != null) {
+                                        onError(err)
+                                    }
+                                }
+                            },
+                            onRegisterSubmit = { name, phone, rwUnitId, address ->
+                                authManager.registerWarga(name, "$name@bsb.id", phone, rwUnitId, address) {}
+                            }
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = activeRole,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "RoleTransition"
+                        ) { role ->
+                            when (role) {
+                                UserRole.WARGA -> {
+                                    WargaScreen(
+                                        viewModel = wargaViewModel,
+                                        isDarkTheme = isDarkTheme,
+                                        onToggleTheme = { authManager.toggleTheme() },
+                                        onLogoutClick = { authManager.logout() }
+                                    )
+                                }
+                                UserRole.PETUGAS_LAPANGAN -> {
+                                    PetugasScreen(
+                                        viewModel = petugasViewModel,
+                                        isDarkTheme = isDarkTheme,
+                                        onToggleTheme = { authManager.toggleTheme() },
+                                        onLogoutClick = { authManager.logout() }
+                                    )
+                                }
+                                UserRole.ADMIN_GUDANG -> {
+                                    AdminGudangScreen(
+                                        viewModel = adminGudangViewModel,
+                                        isDarkTheme = isDarkTheme,
+                                        onToggleTheme = { authManager.toggleTheme() },
+                                        onLogoutClick = { authManager.logout() }
+                                    )
+                                }
+                                UserRole.SUPER_ADMIN -> {
+                                    SuperAdminScreen(
+                                        viewModel = superAdminViewModel,
+                                        isDarkTheme = isDarkTheme,
+                                        onToggleTheme = { authManager.toggleTheme() },
+                                        onLogoutClick = { authManager.logout() }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

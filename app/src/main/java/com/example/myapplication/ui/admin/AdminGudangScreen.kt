@@ -1,0 +1,714 @@
+package com.example.myapplication.ui.admin
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Factory
+import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PriceChange
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myapplication.data.model.InventoryItem
+import com.example.myapplication.data.model.Mutation
+import com.example.myapplication.data.model.PickupRequest
+import com.example.myapplication.data.model.PickupStatus
+import com.example.myapplication.data.model.User
+import com.example.myapplication.data.model.UserRole
+import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.ui.theme.BankSampahTheme
+import kotlinx.coroutines.launch
+
+@Composable
+fun AdminGudangScreen(
+    viewModel: AdminGudangViewModel,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    onLogoutClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentAdmin by viewModel.currentAdmin.collectAsState()
+    val inventoryItems by viewModel.inventoryItems.collectAsState()
+    val wasteItems by viewModel.wasteItems.collectAsState()
+    val pendingWithdrawals by viewModel.pendingWithdrawals.collectAsState()
+    val allPickups by viewModel.allPickups.collectAsState()
+    val couriers by viewModel.couriers.collectAsState()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedStockForEdit by remember { mutableStateOf<InventoryItem?>(null) }
+    var selectedWasteForEdit by remember { mutableStateOf<WasteItem?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp
+            ) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.Inventory, contentDescription = "Stok Gudang") },
+                    label = { Text("Stok Gudang") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.PriceChange, contentDescription = "Harga") },
+                    label = { Text("Edit Harga") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = {
+                        if (pendingWithdrawals.isNotEmpty()) {
+                            BadgedBox(badge = { Badge { Text(pendingWithdrawals.size.toString()) } }) {
+                                Icon(Icons.Default.Payments, contentDescription = "Penarikan")
+                            }
+                        } else {
+                            Icon(Icons.Default.Payments, contentDescription = "Penarikan")
+                        }
+                    },
+                    label = { Text("Buku Kas") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = {
+                        val unassigned = allPickups.count { it.status == PickupStatus.PENDING }
+                        if (unassigned > 0) {
+                            BadgedBox(badge = { Badge { Text(unassigned.toString()) } }) {
+                                Icon(Icons.Default.LocalShipping, contentDescription = "Penugasan")
+                            }
+                        } else {
+                            Icon(Icons.Default.LocalShipping, contentDescription = "Penugasan")
+                        }
+                    },
+                    label = { Text("Rute Kurir") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            // Admin Header Card with Integrated Theme Switcher & Logout
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Storefront,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Admin Gudang (Operasional) - ${currentAdmin?.name ?: "Kang Jaka"}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Gudang Utama BSB Bandung Raya",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onToggleTheme) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = "Toggle Theme",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        IconButton(onClick = onLogoutClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = "Keluar",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            when (selectedTab) {
+                0 -> AdminInventoryTab(
+                    inventory = inventoryItems,
+                    onEditStock = { selectedStockForEdit = it },
+                    onFactorySaleClick = {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Berhasil mengirim 300 kg PET ke Pabrik Daur Ulang!")
+                        }
+                    }
+                )
+                1 -> AdminPriceCatalogTab(
+                    wasteItems = wasteItems,
+                    onEditPrice = { selectedWasteForEdit = it }
+                )
+                2 -> AdminWithdrawalQueueTab(
+                    withdrawals = pendingWithdrawals,
+                    onApprove = { mutation ->
+                        viewModel.approveWithdrawal(mutation) {
+                            scope.launch { snackbarHostState.showSnackbar("Penarikan disetujui & dicatat di Buku Kas Warga!") }
+                        }
+                    },
+                    onReject = { mutation ->
+                        viewModel.rejectWithdrawal(mutation) {
+                            scope.launch { snackbarHostState.showSnackbar("Penarikan saldo ditolak!") }
+                        }
+                    }
+                )
+                3 -> AdminCourierAssignmentTab(
+                    pickups = allPickups,
+                    couriers = couriers,
+                    onAssign = { pickupId, courier ->
+                        viewModel.assignCourier(pickupId, courier) {
+                            scope.launch { snackbarHostState.showSnackbar("Kurir ${courier.name} berhasil ditugaskan!") }
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    if (selectedStockForEdit != null) {
+        EditStockDialog(
+            item = selectedStockForEdit!!,
+            onDismiss = { selectedStockForEdit = null },
+            onSubmit = { stockKg, maxCapacityKg ->
+                viewModel.updateStock(
+                    id = selectedStockForEdit!!.id,
+                    categoryName = selectedStockForEdit!!.categoryName,
+                    stockKg = stockKg,
+                    maxCapacityKg = maxCapacityKg,
+                    onSuccess = {
+                        selectedStockForEdit = null
+                        scope.launch { snackbarHostState.showSnackbar("Kapasitas & stok berhasil diperbarui!") }
+                    }
+                )
+            }
+        )
+    }
+
+    if (selectedWasteForEdit != null) {
+        EditPriceDialog(
+            wasteItem = selectedWasteForEdit!!,
+            onDismiss = { selectedWasteForEdit = null },
+            onSubmit = { newPrice ->
+                viewModel.updatePrice(
+                    itemId = selectedWasteForEdit!!.id,
+                    itemName = selectedWasteForEdit!!.name,
+                    newPrice = newPrice,
+                    onSuccess = {
+                        selectedWasteForEdit = null
+                        scope.launch { snackbarHostState.showSnackbar("Harga sampah berhasil diperbarui!") }
+                    }
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun AdminInventoryTab(
+    inventory: List<InventoryItem>,
+    onEditStock: (InventoryItem) -> Unit,
+    onFactorySaleClick: () -> Unit
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(
+                text = "Kapasitas & Stok Gudang Operasional",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Monitoring persentase kapasitas stok gudang daur ulang",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Overview Summary Cards
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Total Stok Terpilah", style = MaterialTheme.typography.labelSmall)
+                        Text("1.469,5 kg", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Estimasi Nilai Pabrik", style = MaterialTheme.typography.labelSmall)
+                        Text("Rp 7,18 Jt", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // Outbound Factory Release Button
+        item {
+            Button(
+                onClick = onFactorySaleClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(Icons.Default.Factory, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Kirim 300 kg PET ke Pabrik Daur Ulang", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        items(inventory) { item ->
+            val ratio = (item.currentStockKg / item.maxCapacityKg).toFloat().coerceIn(0f, 1f)
+            val isCapacityWarning = ratio >= 0.8f
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = item.categoryName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isCapacityWarning) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(Icons.Default.Warning, contentDescription = "Peringatan", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        IconButton(onClick = { onEditStock(item) }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Stok: ${item.currentStockKg} / ${item.maxCapacityKg} ${item.unit}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "${(ratio * 100).toInt()}% Kapasitas",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCapacityWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = if (isCapacityWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        trackColor = Color(0xFFDCFCE7)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminPriceCatalogTab(
+    wasteItems: List<WasteItem>,
+    onEditPrice: (WasteItem) -> Unit
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(
+                text = "Editor Katalog Harga Sampah",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Perbandingan Harga Warga vs Harga Pabrik Daur Ulang",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        items(wasteItems) { waste ->
+            val hargaPabrik = (waste.pricePerKg * 1.35).toInt()
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = waste.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(text = "Kategori: ${waste.category}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "Harga Pabrik: Rp $hargaPabrik / ${waste.unit}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(text = "Harga Warga:", style = MaterialTheme.typography.labelSmall)
+                            Text(text = "Rp ${waste.pricePerKg.toInt()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(text = "/ ${waste.unit}", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(onClick = { onEditPrice(waste) }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit Harga", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminWithdrawalQueueTab(
+    withdrawals: List<Mutation>,
+    onApprove: (Mutation) -> Unit,
+    onReject: (Mutation) -> Unit
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(
+                text = "Verifikasi Penarikan (Buku Kas)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Total Saldo Mengendap Warga: Rp 18.450.000",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (withdrawals.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Tidak Ada Antrean Penarikan Saldo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        items(withdrawals) { mutation ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = mutation.userName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(text = "PENDING", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(text = mutation.description, style = MaterialTheme.typography.bodySmall)
+                    Text(text = "Nominal: Rp ${mutation.amount.toInt()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onReject(mutation) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tolak")
+                        }
+
+                        Button(
+                            onClick = { onApprove(mutation) },
+                            modifier = Modifier.weight(1.5f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Setujui & Catat Debit Buku Kas", fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminCourierAssignmentTab(
+    pickups: List<PickupRequest>,
+    couriers: List<User>,
+    onAssign: (pickupId: String, courier: User) -> Unit
+) {
+    val unassignedList = pickups.filter { it.status == PickupStatus.PENDING }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(
+                text = "Penugasan Kurir Lapangan (Rute)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Pilih kurir dari dropdown untuk menugaskan penjemputan",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (unassignedList.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Semua Penjemputan Telah Terjadwal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        items(unassignedList) { pickup ->
+            var dropdownExpanded by remember { mutableStateOf(false) }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(text = "Warga: ${pickup.residentName} (${pickup.rwUnitId})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(text = "Ringkasan: ${pickup.wasteTypeSummary} (${pickup.estimatedWeightKg} kg)", style = MaterialTheme.typography.bodySmall)
+                    Text(text = "Waktu: ${pickup.scheduledDate}", style = MaterialTheme.typography.labelSmall)
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Box {
+                        Button(
+                            onClick = { dropdownExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text("Pilih & Tugaskan Kurir", fontWeight = FontWeight.Bold)
+                        }
+
+                        DropdownMenu(
+                            expanded = dropdownExpanded,
+                            onDismissRequest = { dropdownExpanded = false }
+                        ) {
+                            couriers.forEach { courier ->
+                                DropdownMenuItem(
+                                    text = { Text("${courier.name} (${courier.rwUnitId})") },
+                                    onClick = {
+                                        dropdownExpanded = false
+                                        onAssign(pickup.id, courier)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun AdminGudangScreenPreview() {
+    BankSampahTheme {
+        // Preview placeholder
+    }
+}
