@@ -172,6 +172,17 @@ interface SupabaseApiService {
 }
 
 object SupabaseClient {
+    @Volatile
+    private var userAccessToken: String? = null
+
+    fun setAccessToken(token: String?) {
+        userAccessToken = token
+    }
+
+    fun clearAccessToken() {
+        userAccessToken = null
+    }
+
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
         level = HttpLoggingInterceptor.Level.BODY
     }
@@ -179,11 +190,8 @@ object SupabaseClient {
     private val okHttpClient = OkHttpClient.Builder()
         .addInterceptor { chain ->
             val original = chain.request()
-            val path = original.url.encodedPath
-            val isPublicAuth = path.contains("auth/v1/token") || path.contains("auth/v1/signup")
-
-            val token = TokenManager.getToken()
-            val authHeaderValue = if (!isPublicAuth && !token.isNullOrBlank()) {
+            val token = userAccessToken
+            val authHeaderValue = if (!token.isNullOrBlank()) {
                 "Bearer $token"
             } else {
                 "Bearer $SUPABASE_ANON_KEY"

@@ -316,6 +316,10 @@ private fun LoginView(
                     Button(
                         onClick = {
                             errorMessage = null
+                            if (passwordInput.length < 6) {
+                                errorMessage = "Kata sandi minimal 6 karakter!"
+                                return@Button
+                            }
                             onLoginSubmit(phoneOrEmailInput, passwordInput) { err ->
                                 errorMessage = err
                             }
@@ -382,6 +386,7 @@ private fun RegisterView(
     var addressInput by remember { mutableStateOf("Jl. Cikoneng No. 22, RT 03 / RW 05") }
     var passwordInput by remember { mutableStateOf("12345678") }
     var dropdownExpanded by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val bandungRwList = listOf(
         "Unit RW 05 - Desa Bojongsoang",
@@ -455,6 +460,36 @@ private fun RegisterView(
         Spacer(modifier = Modifier.height(20.dp))
 
         Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            // Error Message Box
+            if (errorMessage != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = errorMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             // Form Field 1: Nama Lengkap Sesuai KTP
             Text(
                 text = "Nama Lengkap Sesuai KTP",
@@ -625,6 +660,11 @@ private fun RegisterView(
             // Submit Button: Daftar & Buka Buku Kas Digital
             Button(
                 onClick = {
+                    errorMessage = null
+                    if (passwordInput.length < 6) {
+                        errorMessage = "Kata sandi minimal 6 karakter!"
+                        return@Button
+                    }
                     onRegisterSubmit(
                         nameInput.ifBlank { "Bapak Ahmad Fauzi" },
                         phoneInput.ifBlank { "0813-9876-5432" },

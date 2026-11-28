@@ -8,7 +8,6 @@ import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.remote.AuthRequestDto
 import com.example.myapplication.data.remote.ProfileDto
 import com.example.myapplication.data.remote.SupabaseClient
-import com.example.myapplication.data.remote.TokenManager
 import com.example.myapplication.data.repository.UserRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,12 +37,11 @@ class AuthManager private constructor(context: Context) {
     private val _isDarkTheme = MutableStateFlow<Boolean>(false)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
-    // Brute-force protection tracking
-    private var failedAttemptsCount = 0
+    // Brute-force protection counter and lockout timestamp
+    private var failedLoginAttempts = 0
     private var lockoutEndTime = 0L
 
     init {
-        TokenManager.init(context.applicationContext)
         scope.launch {
             val defaultUser = db.userDao().getUserByIdSync("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")?.toDomainModel()
             if (defaultUser != null) {
@@ -60,7 +58,7 @@ class AuthManager private constructor(context: Context) {
     fun loginWithEmailOrPhone(input: String, passwordInput: String, onResult: (Boolean, String?) -> Unit) {
         scope.launch {
             val currentTime = System.currentTimeMillis()
-            if (failedAttemptsCount >= 5) {
+            if (failedLoginAttempts >= 5) {
                 val remainingMillis = lockoutEndTime - currentTime
                 if (remainingMillis > 0) {
                     val remainingSec = (remainingMillis + 999) / 1000
@@ -68,8 +66,8 @@ class AuthManager private constructor(context: Context) {
                     onResult(false, "Terlalu banyak percobaan gagal. Percobaan login diblokir selama $remainingSec detik.")
                     return@launch
                 } else {
-                    // Lockout period expired, reset counters
-                    failedAttemptsCount = 0
+                    // Lockout expired, reset brute-force counter
+                    failedLoginAttempts = 0
                     lockoutEndTime = 0L
                 }
             }
@@ -88,7 +86,13 @@ class AuthManager private constructor(context: Context) {
                 return@launch
             }
 
-            // 1. Authenticate STRICTLY with Supabase GoTrue Auth API (/auth/v1/token)
+            if (passwordInput.length < 6) {
+                _isLoggedIn.value = false
+                onResult(false, "Kata sandi minimal 6 karakter!")
+                return@launch
+            }
+
+            // 1. Authenticate strictly with Supabase GoTrue Auth API (/auth/v1/token)
             val isEmail = input.contains("@")
             val authReq = if (isEmail) {
                 AuthRequestDto(email = input.trim(), password = passwordInput)
@@ -105,25 +109,26 @@ class AuthManager private constructor(context: Context) {
             val authUserId = authRes?.user?.id
             val accessToken = authRes?.accessToken
 
+            // STRICT CHECK: Fail immediately if authentication credentials fail or tokens are missing. NO FALLBACK to getProfiles() or local Room DB.
             if (authUserId.isNullOrBlank() || accessToken.isNullOrBlank()) {
-                failedAttemptsCount++
-                if (failedAttemptsCount >= 5) {
+                failedLoginAttempts++
+                if (failedLoginAttempts >= 5) {
                     lockoutEndTime = System.currentTimeMillis() + 30000L
                     _isLoggedIn.value = false
                     onResult(false, "Terlalu banyak percobaan gagal. Percobaan login diblokir selama 30 detik.")
                 } else {
                     _isLoggedIn.value = false
-                    onResult(false, "Email/No. HP atau Kata Sandi salah")
+                    onResult(false, "Email/No. HP atau Kata Sandi salah!")
                 }
                 return@launch
             }
 
-            // Authentication succeeded: reset lockout state and store access_token
-            failedAttemptsCount = 0
+            // Login Succeeded: Reset brute-force tracking & inject user access_token into network layer
+            failedLoginAttempts = 0
             lockoutEndTime = 0L
-            TokenManager.saveToken(accessToken)
+            SupabaseClient.setAccessToken(accessToken)
 
-            // 2. Query ONLY the logged-in user's profile using authUserId
+            // 2. Query ONLY the authenticated user's specific profile
             val remoteProfiles = try {
                 SupabaseClient.apiService.getProfileById("eq.$authUserId")
             } catch (e: Exception) {
@@ -198,7 +203,7 @@ class AuthManager private constructor(context: Context) {
                     newUserId = signUpRes.user.id
                 }
                 if (!signUpRes.accessToken.isNullOrBlank()) {
-                    TokenManager.saveToken(signUpRes.accessToken)
+                    SupabaseClient.setAccessToken(signUpRes.accessToken)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -242,7 +247,7 @@ class AuthManager private constructor(context: Context) {
     }
 
     fun logout() {
-        TokenManager.clearToken()
+        SupabaseClient.clearAccessToken()
         _currentUser.value = null
         _isLoggedIn.value = false
     }
