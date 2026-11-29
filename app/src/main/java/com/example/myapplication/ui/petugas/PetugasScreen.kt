@@ -73,6 +73,7 @@ fun PetugasScreen(
     val currentCourier by viewModel.currentCourier.collectAsState()
     val filterTab by viewModel.filterTab.collectAsState()
     val filteredPickups by viewModel.filteredPickups.collectAsState()
+    val allPickups by viewModel.allPickups.collectAsState()
 
     var selectedPickupForWeighing by remember { mutableStateOf<PickupRequest?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -119,7 +120,7 @@ fun PetugasScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "Petugas Lapangan RW 05 - ${currentCourier?.name ?: "Kang Dedi Supriadi"}",
+                                    text = "Petugas (${currentCourier?.rwUnitId ?: "RW 05"}) - ${currentCourier?.name ?: "Kurir"}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -152,7 +153,13 @@ fun PetugasScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Load Progress Bar: 58% (87 / 150 kg)
+                    // Dynamic Load Progress Bar
+                    val maxCapacityKg = 150.0
+                    val loadedKg = allPickups
+                        .filter { it.status == PickupStatus.COMPLETED }
+                        .sumOf { it.actualWeightKg ?: it.estimatedWeightKg }
+                    val loadRatio = (loadedKg / maxCapacityKg).toFloat().coerceIn(0f, 1f)
+                    val loadPercent = (loadRatio * 100).toInt()
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -164,7 +171,7 @@ fun PetugasScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "58% (87 / 150 kg)",
+                                text = "$loadPercent% (${loadedKg.toInt()} / ${maxCapacityKg.toInt()} kg)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -174,7 +181,7 @@ fun PetugasScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         LinearProgressIndicator(
-                            progress = { 0.58f },
+                            progress = { loadRatio },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)

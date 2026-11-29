@@ -46,6 +46,9 @@ class MainActivity : ComponentActivity() {
             val activeRole by authManager.activeRole.collectAsState()
             val isLoggedIn by authManager.isLoggedIn.collectAsState()
             val isDarkTheme by authManager.isDarkTheme.collectAsState()
+            val failedAttempts by authManager.failedAttempts.collectAsState()
+            val lockoutRemainingSeconds by authManager.lockoutRemainingSeconds.collectAsState()
+            val isAuthLoading by authManager.isAuthLoading.collectAsState()
 
             BankSampahTheme(darkTheme = isDarkTheme) {
                 Surface(
@@ -56,6 +59,9 @@ class MainActivity : ComponentActivity() {
                         AuthScreen(
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { authManager.toggleTheme() },
+                            failedAttempts = failedAttempts,
+                            lockoutRemainingSeconds = lockoutRemainingSeconds,
+                            isLoading = isAuthLoading,
                             onLoginSubmit = { input, password, onError ->
                                 authManager.loginWithEmailOrPhone(input, password) { success, err ->
                                     if (!success && err != null) {
@@ -63,8 +69,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            onRegisterSubmit = { name, phone, password, rwUnitId, address ->
-                                authManager.registerWarga(name, "$name@bsb.id", phone, password, rwUnitId, address) {}
+                            onRegisterSubmit = { name, email, phone, password, rwUnitId, address, onResult ->
+                                authManager.registerWarga(
+                                    name = name,
+                                    email = email,
+                                    phone = phone,
+                                    password = password,
+                                    rwUnitId = rwUnitId,
+                                    address = address,
+                                    onComplete = onResult
+                                )
                             }
                         )
                     } else {

@@ -65,12 +65,21 @@ class PickupRepository(private val pickupDao: PickupDao) {
         }
     }
 
+    private fun isValidUuid(value: String): Boolean {
+        return try {
+            java.util.UUID.fromString(value)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun insertPickupRequest(request: PickupRequest) {
         pickupDao.insertPickupRequest(request.toEntity())
         try {
             SupabaseClient.apiService.createPickupRequest(
                 PickupRequestDto(
-                    id = request.id,
+                    id = if (isValidUuid(request.id)) request.id else null,
                     wargaId = request.residentId,
                     petugasId = request.assignedCourierId,
                     scheduledDate = request.scheduledDate,

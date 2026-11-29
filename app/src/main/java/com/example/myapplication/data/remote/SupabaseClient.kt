@@ -119,10 +119,7 @@ interface SupabaseApiService {
     suspend fun getProfiles(): List<ProfileDto>
 
     @GET("rest/v1/profiles?select=*")
-    suspend fun getProfileById(@Query("id") idQuery: String): List<ProfileDto>
-
-    @GET("rest/v1/profiles?select=*")
-    suspend fun queryProfiles(@Query("or") orQuery: String): List<ProfileDto>
+    suspend fun queryProfiles(@Query("id") idQuery: String): List<ProfileDto>
 
     @POST("rest/v1/profiles")
     @Headers("Prefer: return=representation")
@@ -184,7 +181,8 @@ object SupabaseClient {
     }
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        // Avoid logging request/response bodies to prevent leaking credentials or JWT tokens in Logcat
+        level = HttpLoggingInterceptor.Level.BASIC
     }
 
     private val okHttpClient = OkHttpClient.Builder()

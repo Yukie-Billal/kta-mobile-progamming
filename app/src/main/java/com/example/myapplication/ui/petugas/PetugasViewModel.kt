@@ -95,7 +95,7 @@ class PetugasViewModel(application: Application) : AndroidViewModel(application)
 
             // 3. Create completed mutation entry for resident
             val mutation = Mutation(
-                id = "m_${System.currentTimeMillis()}",
+                id = java.util.UUID.randomUUID().toString(),
                 userId = pickup.residentId,
                 userName = pickup.residentName,
                 type = MutationType.SETOR_SAMPAH,

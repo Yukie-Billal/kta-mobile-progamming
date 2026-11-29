@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
@@ -34,10 +35,14 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Recycling
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -59,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
@@ -71,10 +77,22 @@ fun AuthScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLoginSubmit: (emailOrPhone: String, passwordInput: String, onError: (String) -> Unit) -> Unit,
-    onRegisterSubmit: (name: String, phone: String, password: String, rwUnitId: String, address: String) -> Unit,
+    onRegisterSubmit: (
+        name: String,
+        email: String,
+        phone: String,
+        password: String,
+        rwUnitId: String,
+        address: String,
+        onResult: (Boolean, String?) -> Unit
+    ) -> Unit,
+    failedAttempts: Int = 0,
+    lockoutRemainingSeconds: Long = 0L,
+    isLoading: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var isRegisterView by remember { mutableStateOf(false) }
+    var loginInfoBanner by remember { mutableStateOf<String?>(null) }
 
     AnimatedContent(
         targetState = isRegisterView,
@@ -85,19 +103,34 @@ fun AuthScreen(
         if (showRegister) {
             RegisterView(
                 isDarkTheme = isDarkTheme,
+                isLoading = isLoading,
                 onToggleTheme = onToggleTheme,
                 onBackToLogin = { isRegisterView = false },
-                onRegisterSubmit = { name, phone, password, rwUnit, address ->
-                    onRegisterSubmit(name, phone, password, rwUnit, address)
-                    isRegisterView = false
+                onRegisterSubmit = { name, email, phone, password, rwUnit, address, onError ->
+                    onRegisterSubmit(name, email, phone, password, rwUnit, address) { success, msg ->
+                        if (success) {
+                            loginInfoBanner = msg
+                            isRegisterView = false
+                        } else if (msg != null) {
+                            onError(msg)
+                        }
+                    }
                 }
             )
         } else {
             LoginView(
                 isDarkTheme = isDarkTheme,
+                failedAttempts = failedAttempts,
+                lockoutRemainingSeconds = lockoutRemainingSeconds,
+                isLoading = isLoading,
+                infoMessage = loginInfoBanner,
+                onDismissInfo = { loginInfoBanner = null },
                 onToggleTheme = onToggleTheme,
                 onLoginSubmit = onLoginSubmit,
-                onNavigateToRegister = { isRegisterView = true }
+                onNavigateToRegister = {
+                    loginInfoBanner = null
+                    isRegisterView = true
+                }
             )
         }
     }
@@ -106,13 +139,21 @@ fun AuthScreen(
 @Composable
 private fun LoginView(
     isDarkTheme: Boolean,
+    failedAttempts: Int,
+    lockoutRemainingSeconds: Long,
+    isLoading: Boolean,
+    infoMessage: String?,
+    onDismissInfo: () -> Unit,
     onToggleTheme: () -> Unit,
     onLoginSubmit: (emailOrPhone: String, passwordInput: String, onError: (String) -> Unit) -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
     var phoneOrEmailInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val isLockedOut = lockoutRemainingSeconds > 0L
 
     Column(
         modifier = Modifier
@@ -185,8 +226,56 @@ private fun LoginView(
 
         Column(modifier = Modifier.padding(horizontal = 20.dp)) {
 
-            // Error Message Box
-            if (errorMessage != null) {
+            // Registration / Info Banner
+            if (infoMessage != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFDCFCE7),
+                    border = BorderStroke(1.dp, Color(0xFF86EFAC))
+                ) {
+                    Text(
+                        text = infoMessage,
+                        modifier = Modifier.padding(14.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF14532D),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Lockout Banner or Brute-force Warning Counter
+            if (isLockedOut) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Terlalu banyak percobaan gagal (5/5). Login diblokir sementara selama $lockoutRemainingSeconds detik.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else if (errorMessage != null) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -210,6 +299,34 @@ private fun LoginView(
                             text = errorMessage!!,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else if (failedAttempts > 0) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFFEF3C7),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color(0xFFB45309),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Peringatan: Percobaan login gagal $failedAttempts/5 (Sisa ${5 - failedAttempts} kali)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF92400E),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -262,8 +379,10 @@ private fun LoginView(
                         onValueChange = {
                             phoneOrEmailInput = it
                             errorMessage = null
+                            onDismissInfo()
                         },
-                        placeholder = { Text("0812-2345-6789") },
+                        placeholder = { Text("Contoh: email@bsb.id atau 0812...") },
+                        singleLine = true,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Phone,
@@ -293,7 +412,8 @@ private fun LoginView(
                             passwordInput = it
                             errorMessage = null
                         },
-                        placeholder = { Text("••••••••") },
+                        placeholder = { Text("Masukkan kata sandi") },
+                        singleLine = true,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
@@ -301,7 +421,16 @@ private fun LoginView(
                                 tint = Color(0xFF166534)
                             )
                         },
-                        visualTransformation = PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (passwordVisible) "Sembunyikan kata sandi" else "Lihat kata sandi",
+                                    tint = Color(0xFF166534)
+                                )
+                            }
+                        },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -316,6 +445,10 @@ private fun LoginView(
                     Button(
                         onClick = {
                             errorMessage = null
+                            if (phoneOrEmailInput.isBlank()) {
+                                errorMessage = "Nomor WhatsApp / Email tidak boleh kosong!"
+                                return@Button
+                            }
                             if (passwordInput.length < 6) {
                                 errorMessage = "Kata sandi minimal 6 karakter!"
                                 return@Button
@@ -324,6 +457,7 @@ private fun LoginView(
                                 errorMessage = err
                             }
                         },
+                        enabled = !isLockedOut && !isLoading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF166534))
@@ -333,13 +467,25 @@ private fun LoginView(
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier.padding(vertical = 4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Login,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Masuk Aplikasi", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Memverifikasi...", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            } else if (isLockedOut) {
+                                Text("Diblokir ($lockoutRemainingSeconds dtk)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Login,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Masuk Aplikasi", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
                         }
                     }
                 }
@@ -376,15 +522,26 @@ private fun LoginView(
 @Composable
 private fun RegisterView(
     isDarkTheme: Boolean,
+    isLoading: Boolean,
     onToggleTheme: () -> Unit,
     onBackToLogin: () -> Unit,
-    onRegisterSubmit: (name: String, phone: String, password: String, rwUnit: String, address: String) -> Unit
+    onRegisterSubmit: (
+        name: String,
+        email: String,
+        phone: String,
+        password: String,
+        rwUnit: String,
+        address: String,
+        onError: (String) -> Unit
+    ) -> Unit
 ) {
-    var nameInput by remember { mutableStateOf("Bapak Ahmad Fauzi") }
-    var phoneInput by remember { mutableStateOf("0813-9876-5432") }
-    var selectedRwUnit by remember { mutableStateOf("Unit RW 05 - Desa Bojongsoang") }
-    var addressInput by remember { mutableStateOf("Jl. Cikoneng No. 22, RT 03 / RW 05") }
-    var passwordInput by remember { mutableStateOf("12345678") }
+    var nameInput by remember { mutableStateOf("") }
+    var emailInput by remember { mutableStateOf("") }
+    var phoneInput by remember { mutableStateOf("") }
+    var selectedRwUnit by remember { mutableStateOf("") }
+    var addressInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -490,6 +647,7 @@ private fun RegisterView(
                     }
                 }
             }
+
             // Form Field 1: Nama Lengkap Sesuai KTP
             Text(
                 text = "Nama Lengkap Sesuai KTP",
@@ -499,8 +657,12 @@ private fun RegisterView(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = nameInput,
-                onValueChange = { nameInput = it },
-                placeholder = { Text("Bapak Ahmad Fauzi") },
+                onValueChange = {
+                    nameInput = it
+                    errorMessage = null
+                },
+                placeholder = { Text("Contoh: Ahmad Fauzi") },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -511,7 +673,40 @@ private fun RegisterView(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Form Field 2: Nomor WhatsApp Aktif
+            // Form Field 2: Email Aktif
+            Text(
+                text = "Email Aktif",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = emailInput,
+                onValueChange = {
+                    emailInput = it
+                    errorMessage = null
+                },
+                placeholder = { Text("Contoh: ahmad.fauzi@email.com") },
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Email,
+                        contentDescription = null,
+                        tint = Color(0xFF166534)
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF16A34A),
+                    unfocusedBorderColor = Color(0xFF86EFAC)
+                )
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Form Field 3: Nomor WhatsApp Aktif
             Text(
                 text = "Nomor WhatsApp Aktif",
                 style = MaterialTheme.typography.labelMedium,
@@ -520,8 +715,12 @@ private fun RegisterView(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = phoneInput,
-                onValueChange = { phoneInput = it },
-                placeholder = { Text("0813-9876-5432") },
+                onValueChange = {
+                    phoneInput = it
+                    errorMessage = null
+                },
+                placeholder = { Text("Contoh: 081398765432") },
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -533,7 +732,7 @@ private fun RegisterView(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Form Field 3: Pilih Unit RW Binaan (Bandung Raya)
+            // Form Field 4: Pilih Unit RW Binaan (Bandung Raya)
             Text(
                 text = "Pilih Unit RW Binaan (Bandung Raya)",
                 style = MaterialTheme.typography.labelMedium,
@@ -545,6 +744,7 @@ private fun RegisterView(
                     value = selectedRwUnit,
                     onValueChange = {},
                     readOnly = true,
+                    placeholder = { Text("Pilih Unit RW Binaan") },
                     trailingIcon = {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
@@ -575,6 +775,7 @@ private fun RegisterView(
                             onClick = {
                                 selectedRwUnit = rw
                                 dropdownExpanded = false
+                                errorMessage = null
                             }
                         )
                     }
@@ -583,7 +784,7 @@ private fun RegisterView(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Form Field 4: Alamat Lengkap Rumah (Titik Jemput)
+            // Form Field 5: Alamat Lengkap Rumah (Titik Jemput)
             Text(
                 text = "Alamat Lengkap Rumah (Titik Jemput)",
                 style = MaterialTheme.typography.labelMedium,
@@ -592,8 +793,11 @@ private fun RegisterView(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = addressInput,
-                onValueChange = { addressInput = it },
-                placeholder = { Text("Jl. Cikoneng No. 22, RT 03 / RW 05") },
+                onValueChange = {
+                    addressInput = it
+                    errorMessage = null
+                },
+                placeholder = { Text("Contoh: Jl. Cikoneng No. 22, RT 03 / RW 05") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -605,7 +809,7 @@ private fun RegisterView(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Form Field 5: Buat Kata Sandi
+            // Form Field 6: Buat Kata Sandi
             Text(
                 text = "Buat Kata Sandi",
                 style = MaterialTheme.typography.labelMedium,
@@ -614,9 +818,22 @@ private fun RegisterView(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = passwordInput,
-                onValueChange = { passwordInput = it },
-                placeholder = { Text("••••••••") },
-                visualTransformation = PasswordVisualTransformation(),
+                onValueChange = {
+                    passwordInput = it
+                    errorMessage = null
+                },
+                placeholder = { Text("Minimal 6 karakter") },
+                singleLine = true,
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (passwordVisible) "Sembunyikan kata sandi" else "Lihat kata sandi",
+                            tint = Color(0xFF166534)
+                        )
+                    }
+                },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -661,18 +878,40 @@ private fun RegisterView(
             Button(
                 onClick = {
                     errorMessage = null
-                    if (passwordInput.length < 6) {
-                        errorMessage = "Kata sandi minimal 6 karakter!"
-                        return@Button
+                    when {
+                        nameInput.isBlank() -> {
+                            errorMessage = "Nama lengkap tidak boleh kosong!"
+                        }
+                        emailInput.isBlank() || !emailInput.contains("@") || !emailInput.contains(".") -> {
+                            errorMessage = "Masukkan alamat email yang valid!"
+                        }
+                        phoneInput.isBlank() -> {
+                            errorMessage = "Nomor WhatsApp aktif tidak boleh kosong!"
+                        }
+                        selectedRwUnit.isBlank() -> {
+                            errorMessage = "Silakan pilih Unit RW binaan!"
+                        }
+                        addressInput.isBlank() -> {
+                            errorMessage = "Alamat lengkap rumah tidak boleh kosong!"
+                        }
+                        passwordInput.length < 6 -> {
+                            errorMessage = "Kata sandi minimal 6 karakter!"
+                        }
+                        else -> {
+                            onRegisterSubmit(
+                                nameInput.trim(),
+                                emailInput.trim(),
+                                phoneInput.trim(),
+                                passwordInput,
+                                selectedRwUnit,
+                                addressInput.trim()
+                            ) { err ->
+                                errorMessage = err
+                            }
+                        }
                     }
-                    onRegisterSubmit(
-                        nameInput.ifBlank { "Bapak Ahmad Fauzi" },
-                        phoneInput.ifBlank { "0813-9876-5432" },
-                        passwordInput,
-                        selectedRwUnit,
-                        addressInput.ifBlank { "Jl. Cikoneng No. 22" }
-                    )
                 },
+                enabled = !isLoading,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF166534))
@@ -682,13 +921,23 @@ private fun RegisterView(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(vertical = 4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PersonAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Daftar & Buka Buku Kas Digital", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Mendaftarkan...", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.PersonAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Daftar & Buka Buku Kas Digital", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
                 }
             }
 
@@ -717,6 +966,11 @@ private fun RegisterView(
 @Composable
 fun AuthScreenPreview() {
     BankSampahTheme {
-        AuthScreen(isDarkTheme = false, onToggleTheme = {}, onLoginSubmit = { _, _, _ -> }, onRegisterSubmit = { _, _, _, _, _ -> })
+        AuthScreen(
+            isDarkTheme = false,
+            onToggleTheme = {},
+            onLoginSubmit = { _, _, _ -> },
+            onRegisterSubmit = { _, _, _, _, _, _, _ -> }
+        )
     }
 }

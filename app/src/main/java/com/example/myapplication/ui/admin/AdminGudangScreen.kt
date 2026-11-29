@@ -342,6 +342,9 @@ private fun AdminInventoryTab(
 
         // Overview Summary Cards
         item {
+            val totalStockKg = inventory.sumOf { it.currentStockKg }
+            val totalCapacityKg = inventory.sumOf { it.maxCapacityKg }.coerceAtLeast(1.0)
+            val capacityPct = ((totalStockKg / totalCapacityKg) * 100).toInt()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -352,7 +355,7 @@ private fun AdminInventoryTab(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text("Total Stok Terpilah", style = MaterialTheme.typography.labelSmall)
-                        Text("1.469,5 kg", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", totalStockKg)} kg", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -361,8 +364,8 @@ private fun AdminInventoryTab(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text("Estimasi Nilai Pabrik", style = MaterialTheme.typography.labelSmall)
-                        Text("Rp 7,18 Jt", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("Okupansi Gudang", style = MaterialTheme.typography.labelSmall)
+                        Text("$capacityPct% Terisi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -522,6 +525,7 @@ private fun AdminWithdrawalQueueTab(
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
+            val totalPendingRp = withdrawals.sumOf { it.amount }.toLong()
             Text(
                 text = "Verifikasi Penarikan (Buku Kas)",
                 style = MaterialTheme.typography.titleLarge,
@@ -529,7 +533,7 @@ private fun AdminWithdrawalQueueTab(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Total Saldo Mengendap Warga: Rp 18.450.000",
+                text = "Antrean Penarikan (${withdrawals.size}): Rp ${java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("id-ID")).format(totalPendingRp)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold

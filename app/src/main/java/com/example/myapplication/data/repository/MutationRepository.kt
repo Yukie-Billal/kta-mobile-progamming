@@ -11,6 +11,10 @@ import com.example.myapplication.data.remote.SavingsLedgerDto
 import com.example.myapplication.data.remote.SupabaseClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 class MutationRepository(private val mutationDao: MutationDao) {
 
@@ -23,24 +27,52 @@ class MutationRepository(private val mutationDao: MutationDao) {
     fun getMutationsByStatus(status: MutationStatus): Flow<List<Mutation>> =
         mutationDao.getMutationsByStatus(status).map { entities -> entities.map { it.toDomainModel() } }
 
+    private fun parseIsoTimestamp(iso: String?): Long {
+        if (iso.isNullOrBlank()) return System.currentTimeMillis()
+        val formats = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss"
+        )
+        for (pattern in formats) {
+            try {
+                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val parsed = sdf.parse(iso)
+                if (parsed != null) return parsed.time
+            } catch (_: Exception) {
+            }
+        }
+        return System.currentTimeMillis()
+    }
+
+    private fun isValidUuid(value: String): Boolean {
+        return try {
+            UUID.fromString(value)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun syncWithSupabase() {
         try {
             val remoteLedger = SupabaseClient.apiService.getSavingsLedger()
             if (remoteLedger.isNotEmpty()) {
                 val domainMutations = remoteLedger.map { dto ->
-                    val domainType = if (dto.txType.equals("credit", ignoreCase = true)) {
-                        MutationType.SETOR_SAMPAH
-                    } else {
-                        MutationType.TARIK_SALDO
-                    }
+                    val isCredit = dto.txType.equals("credit", ignoreCase = true)
+                    val domainType = if (isCredit) MutationType.SETOR_SAMPAH else MutationType.TARIK_SALDO
+                    val domainStatus = if (isCredit) MutationStatus.COMPLETED else MutationStatus.APPROVED
                     Mutation(
-                        id = dto.id ?: "MUT-${System.currentTimeMillis()}",
+                        id = dto.id ?: UUID.randomUUID().toString(),
                         userId = dto.wargaId,
                         userName = "Warga (Nasabah RW)",
                         type = domainType,
                         amount = dto.amountRp,
-                        timestamp = System.currentTimeMillis(),
-                        status = MutationStatus.APPROVED,
+                        timestamp = parseIsoTimestamp(dto.createdAt),
+                        status = domainStatus,
                         description = dto.description,
                         rwUnitId = "rw_05_sukajadi"
                     )
@@ -60,7 +92,7 @@ class MutationRepository(private val mutationDao: MutationDao) {
         try {
             SupabaseClient.apiService.createSavingsLedgerEntry(
                 SavingsLedgerDto(
-                    id = mutation.id,
+                    id = if (isValidUuid(mutation.id)) mutation.id else null,
                     wargaId = mutation.userId,
                     txType = if (mutation.type == MutationType.SETOR_SAMPAH) "credit" else "debit",
                     amountRp = mutation.amount,

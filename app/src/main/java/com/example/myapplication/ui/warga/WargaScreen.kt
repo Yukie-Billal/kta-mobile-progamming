@@ -88,6 +88,24 @@ import com.example.myapplication.data.model.WasteItem
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatRupiah(amount: Double): String {
+    val formatter = NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID"))
+    return "Rp ${formatter.format(amount.toLong())}"
+}
+
+private fun formatMutationDate(timestamp: Long): String {
+    return try {
+        SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID")).format(Date(timestamp))
+    } catch (_: Exception) {
+        "-"
+    }
+}
+
 @Composable
 fun WargaScreen(
     viewModel: WargaViewModel,
@@ -280,8 +298,9 @@ private fun WargaHomeTab(
     onLogoutClick: () -> Unit,
     onSeeCatalogClick: () -> Unit
 ) {
-    val displayBalance = if (user != null && user.balance > 0) user.balance.toInt() else 148500
-    val displayWeight = if (user != null && user.totalWasteKg > 0) user.totalWasteKg else 42.5
+    val displayBalance = user?.balance ?: 0.0
+    val displayWeight = user?.totalWasteKg ?: 0.0
+    val memberCode = "BSB-${user?.id?.take(6)?.uppercase() ?: "USER"}"
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -293,14 +312,14 @@ private fun WargaHomeTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Halo, ${user?.name ?: "Asep Sunandar"}",
+                        text = "Halo, ${user?.name ?: "Nasabah BSB"}",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "ID BSB-RW05-089 (${user?.rwUnitId ?: "RW 05 Sukajadi"})",
+                        text = "ID $memberCode (${user?.rwUnitId ?: "-"})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
@@ -363,7 +382,7 @@ private fun WargaHomeTab(
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
                         ) {
                             Text(
-                                text = "ID BSB-RW05-089",
+                                text = "ID $memberCode",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -375,7 +394,7 @@ private fun WargaHomeTab(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "Rp ${displayBalance.toString().reversed().chunked(3).joinToString(".").reversed()}",
+                        text = formatRupiah(displayBalance),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -440,7 +459,11 @@ private fun WargaHomeTab(
 
         // Active Pickup Status Banner
         item {
-            val activePickup = pickups.firstOrNull { it.status == PickupStatus.PENDING || it.status == PickupStatus.ASSIGNED }
+            val activePickup = pickups.firstOrNull {
+                it.status == PickupStatus.PENDING ||
+                    it.status == PickupStatus.ASSIGNED ||
+                    it.status == PickupStatus.IN_PROGRESS
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -458,28 +481,43 @@ private fun WargaHomeTab(
                             Icon(Icons.Default.LocalShipping, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Jadwal Jemput Aktif",
+                                text = if (activePickup != null) "Jadwal Jemput Aktif" else "Status Penjemputan",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
-                        StatusBadge(activePickup?.status ?: PickupStatus.PENDING)
+                        if (activePickup != null) {
+                            StatusBadge(activePickup.status)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = activePickup?.wasteTypeSummary ?: "8.0 kg Plastik PET & Kardus",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Status: ${activePickup?.status?.label ?: "Diproses / Sedang Dijemput"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (activePickup != null) {
+                        Text(
+                            text = "${activePickup.wasteTypeSummary} (${activePickup.estimatedWeightKg} kg)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Status: ${activePickup.status.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            text = "Belum ada penjemputan aktif saat ini",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Tekan tombol 'Jemput Sampah' untuk menjadwalkan penjemputan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
                 }
             }
         }
@@ -615,9 +653,9 @@ private fun WargaCatalogTab(
                         val sampleEarnings = (sampleItem?.pricePerKg ?: 4500.0) * weight
 
                         Column {
-                            Text(text = "Hasil untuk ${sampleItem?.name ?: "Plastik PET"}:", style = MaterialTheme.typography.labelSmall)
+                            Text(text = "Estimasi untuk ${sampleItem?.name ?: "Plastik PET"}:", style = MaterialTheme.typography.labelSmall)
                             Text(
-                                text = "Rp ${sampleEarnings.toInt()}",
+                                text = formatRupiah(sampleEarnings),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -716,7 +754,7 @@ private fun WargaMutationsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Riwayat Mutasi Buku Kas",
                         style = MaterialTheme.typography.titleLarge,
@@ -724,11 +762,13 @@ private fun WargaMutationsTab(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Catatan setoran kredit dan penarikan debit saldo",
+                        text = "Catatan transaksi setoran (kredit) dan penarikan (debit)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Button(
                     onClick = onTarikSaldoClick,
@@ -737,7 +777,7 @@ private fun WargaMutationsTab(
                 ) {
                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Tarik Saldo")
+                    Text("Tarik Saldo", maxLines = 1)
                 }
             }
         }
@@ -758,6 +798,12 @@ private fun WargaMutationsTab(
                         Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text("Belum Ada Mutasi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Riwayat setoran sampah dan penarikan saldo Anda akan tampil di sini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -823,7 +869,7 @@ fun WasteItemCard(waste: WasteItem) {
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "Rp ${waste.pricePerKg.toInt()}",
+                    text = formatRupiah(waste.pricePerKg),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -920,6 +966,12 @@ fun PickupRequestCard(request: PickupRequest) {
 @Composable
 fun MutationItemCard(mutation: Mutation) {
     val isCredit = mutation.type == MutationType.SETOR_SAMPAH
+    val statusColor = when (mutation.status) {
+        MutationStatus.COMPLETED, MutationStatus.APPROVED -> Color(0xFF166534)
+        MutationStatus.PENDING -> Color(0xFFB45309)
+        MutationStatus.REJECTED -> MaterialTheme.colorScheme.error
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -933,7 +985,12 @@ fun MutationItemCard(mutation: Mutation) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp)
+            ) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -960,7 +1017,7 @@ fun MutationItemCard(mutation: Mutation) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = mutation.type.label,
+                        text = "${mutation.type.label} • ${formatMutationDate(mutation.timestamp)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -969,7 +1026,7 @@ fun MutationItemCard(mutation: Mutation) {
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "${if (isCredit) "+" else "-"}Rp ${mutation.amount.toInt()}",
+                    text = "${if (isCredit) "+" else "-"}${formatRupiah(mutation.amount)}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (isCredit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
@@ -977,7 +1034,8 @@ fun MutationItemCard(mutation: Mutation) {
                 Text(
                     text = mutation.status.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = FontWeight.SemiBold,
+                    color = statusColor
                 )
             }
         }

@@ -91,22 +91,27 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
     fun approveWithdrawal(mutation: Mutation, onSuccess: () -> Unit) {
         val admin = currentAdmin.value ?: return
         viewModelScope.launch {
-            // Deduct balance from user
-            userRepository.deductBalance(mutation.userId, mutation.amount)
-            // Update mutation status
-            mutationRepository.updateMutationStatus(mutation.id, MutationStatus.APPROVED)
-            // Audit log
-            auditRepository.insertAuditLog(
-                AuditLog(
-                    id = "log_${System.currentTimeMillis()}",
-                    actorName = admin.name,
-                    actorRole = UserRole.ADMIN_GUDANG,
-                    action = "APPROVE_WITHDRAWAL",
-                    details = "Menyetujui penarikan saldo Rp ${mutation.amount.toInt()} untuk ${mutation.userName}",
-                    status = "SUCCESS"
+            val user = userRepository.getUserByIdSync(mutation.userId)
+            if (user != null && user.balance >= mutation.amount) {
+                // Deduct balance from user
+                userRepository.deductBalance(mutation.userId, mutation.amount)
+                // Update mutation status
+                mutationRepository.updateMutationStatus(mutation.id, MutationStatus.APPROVED)
+                // Audit log
+                auditRepository.insertAuditLog(
+                    AuditLog(
+                        id = "log_${System.currentTimeMillis()}",
+                        actorName = admin.name,
+                        actorRole = UserRole.ADMIN_GUDANG,
+                        action = "APPROVE_WITHDRAWAL",
+                        details = "Menyetujui penarikan saldo Rp ${mutation.amount.toInt()} untuk ${mutation.userName}",
+                        status = "SUCCESS"
+                    )
                 )
-            )
-            onSuccess()
+                onSuccess()
+            } else {
+                mutationRepository.updateMutationStatus(mutation.id, MutationStatus.REJECTED)
+            }
         }
     }
 

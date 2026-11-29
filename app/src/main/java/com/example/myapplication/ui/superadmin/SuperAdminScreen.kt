@@ -307,8 +307,11 @@ private fun SuperAdminUsersTab(
             )
         }
 
-        // Directory Counters (324 Akun, 8 Kurir, 4 Admin)
+        // Dynamic Directory Counters
         item {
+            val wargaCount = users.count { it.role == UserRole.WARGA }
+            val courierCount = users.count { it.role == UserRole.PETUGAS_LAPANGAN }
+            val adminCount = users.count { it.role == UserRole.ADMIN_GUDANG || it.role == UserRole.SUPER_ADMIN }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -318,7 +321,7 @@ private fun SuperAdminUsersTab(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("324 Akun", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("$wargaCount Akun", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text("Nasabah Warga", style = MaterialTheme.typography.labelSmall, fontSize = 10.dp.value.sp)
                     }
                 }
@@ -328,7 +331,7 @@ private fun SuperAdminUsersTab(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("8 Kurir", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("$courierCount Kurir", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text("Petugas Lapangan", style = MaterialTheme.typography.labelSmall, fontSize = 10.dp.value.sp)
                     }
                 }
@@ -338,7 +341,7 @@ private fun SuperAdminUsersTab(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("4 Admin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("$adminCount Admin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text("Gudang & System", style = MaterialTheme.typography.labelSmall, fontSize = 10.dp.value.sp)
                     }
                 }
@@ -412,7 +415,7 @@ private fun SuperAdminRwTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Master Data Unit RW (Bandung Raya)",
                         style = MaterialTheme.typography.titleLarge,
@@ -425,6 +428,8 @@ private fun SuperAdminRwTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Button(
                     onClick = onAddRwClick,

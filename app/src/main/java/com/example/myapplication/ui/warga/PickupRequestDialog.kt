@@ -54,8 +54,8 @@ fun PickupRequestDialog(
     onDismiss: () -> Unit,
     onSubmit: (wasteSummary: String, estimatedWeightKg: Double, scheduledDate: String, notes: String?) -> Unit
 ) {
-    var wasteSummary by remember { mutableStateOf("Botol PET Bening (3 kg), Kardus (5 kg)") }
-    var estimatedWeightStr by remember { mutableStateOf("8.0") }
+    var wasteSummary by remember { mutableStateOf("") }
+    var estimatedWeightStr by remember { mutableStateOf("") }
     var selectedSlot by remember { mutableStateOf("Hari ini, 14:00 WIB") }
     var notes by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -156,6 +156,7 @@ fun PickupRequestDialog(
                     value = estimatedWeightStr,
                     onValueChange = { estimatedWeightStr = it },
                     label = { Text("Estimasi Total Berat (Kg)") },
+                    placeholder = { Text("Contoh: 8.0") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),

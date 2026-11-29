@@ -53,9 +53,9 @@ fun WithdrawalDialog(
     onDismiss: () -> Unit,
     onSubmit: (amount: Double, accountDetails: String) -> Unit
 ) {
-    var amountStr by remember { mutableStateOf("50000") }
+    var amountStr by remember { mutableStateOf("") }
     var selectedBank by remember { mutableStateOf("BCA") }
-    var accountNumber by remember { mutableStateOf("1234567890") }
+    var accountNumber by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val currentBalance = currentUser?.balance ?: 0.0
@@ -167,6 +167,7 @@ fun WithdrawalDialog(
                     value = accountNumber,
                     onValueChange = { accountNumber = it },
                     label = { Text("Nomor Rekening / HP E-Wallet") },
+                    placeholder = { Text("Contoh: 1234567890") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
@@ -183,6 +184,7 @@ fun WithdrawalDialog(
                     value = amountStr,
                     onValueChange = { amountStr = it },
                     label = { Text("Nominal Penarikan (Rp)") },
+                    placeholder = { Text("Minimal 10000") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),

@@ -58,6 +58,10 @@ class UserRepository(private val userDao: UserDao) {
         }
     }
 
+    suspend fun saveLocalUser(user: User) {
+        userDao.insertUser(user.toEntity())
+    }
+
     suspend fun saveUser(user: User) {
         userDao.insertUser(user.toEntity())
         try {
