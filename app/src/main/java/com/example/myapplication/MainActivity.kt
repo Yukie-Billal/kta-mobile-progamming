@@ -9,12 +9,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.auth.AuthManager
@@ -45,6 +48,7 @@ class MainActivity : ComponentActivity() {
             val authManager = remember { AuthManager.getInstance(context) }
             val activeRole by authManager.activeRole.collectAsState()
             val isLoggedIn by authManager.isLoggedIn.collectAsState()
+            val isRestoringSession by authManager.isRestoringSession.collectAsState()
             val isDarkTheme by authManager.isDarkTheme.collectAsState()
             val failedAttempts by authManager.failedAttempts.collectAsState()
             val lockoutRemainingSeconds by authManager.lockoutRemainingSeconds.collectAsState()
@@ -56,7 +60,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (!isLoggedIn) {
+                    if (isRestoringSession) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (!isLoggedIn) {
                         AuthScreen(
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { authManager.toggleTheme() },
@@ -66,7 +77,7 @@ class MainActivity : ComponentActivity() {
                             lockoutRemainingSeconds = lockoutRemainingSeconds,
                             isLoading = isAuthLoading,
                             onLoginSubmit = { input, password, onError ->
-                                authManager.loginWithEmailOrPhone(input, password) { success, err ->
+                                authManager.loginWithEmail(input, password) { success, err ->
                                     if (!success && err != null) {
                                         onError(err)
                                     }

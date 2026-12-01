@@ -379,7 +379,7 @@ private fun LoginView(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = "No. WhatsApp / Email",
+                        text = "Email Terdaftar",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -391,11 +391,12 @@ private fun LoginView(
                             errorMessage = null
                             onDismissInfo()
                         },
-                        placeholder = { Text("Contoh: email@bsb.id atau 0812...") },
+                        placeholder = { Text("Contoh: nama@email.com") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.Phone,
+                                imageVector = Icons.Default.Email,
                                 contentDescription = null,
                                 tint = Color(0xFF166534)
                             )
@@ -406,6 +407,12 @@ private fun LoginView(
                             focusedBorderColor = Color(0xFF16A34A),
                             unfocusedBorderColor = Color(0xFF86EFAC)
                         )
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Masuk menggunakan email terdaftar (login nomor HP belum didukung).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -455,15 +462,20 @@ private fun LoginView(
                     Button(
                         onClick = {
                             errorMessage = null
-                            if (phoneOrEmailInput.isBlank()) {
-                                errorMessage = "Nomor WhatsApp / Email tidak boleh kosong!"
+                            val cleanEmail = phoneOrEmailInput.trim()
+                            if (cleanEmail.isBlank()) {
+                                errorMessage = "Alamat email tidak boleh kosong!"
+                                return@Button
+                            }
+                            if (!cleanEmail.contains("@") || !cleanEmail.contains(".")) {
+                                errorMessage = "Gunakan alamat email terdaftar (login nomor HP belum didukung)."
                                 return@Button
                             }
                             if (passwordInput.length < 6) {
                                 errorMessage = "Kata sandi minimal 6 karakter!"
                                 return@Button
                             }
-                            onLoginSubmit(phoneOrEmailInput, passwordInput) { err ->
+                            onLoginSubmit(cleanEmail, passwordInput) { err ->
                                 errorMessage = err
                             }
                         },
@@ -844,7 +856,7 @@ private fun RegisterView(
                     passwordInput = it
                     errorMessage = null
                 },
-                placeholder = { Text("Minimal 6 karakter") },
+                placeholder = { Text("Minimal 8 karakter") },
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -916,8 +928,8 @@ private fun RegisterView(
                         addressInput.isBlank() -> {
                             errorMessage = "Alamat lengkap rumah tidak boleh kosong!"
                         }
-                        passwordInput.length < 6 -> {
-                            errorMessage = "Kata sandi minimal 6 karakter!"
+                        passwordInput.length < 8 -> {
+                            errorMessage = "Kata sandi minimal 8 karakter!"
                         }
                         else -> {
                             onRegisterSubmit(

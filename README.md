@@ -1,179 +1,71 @@
 # Bank Sampah Bersinar 🌿♻️
 > **Aplikasi Operasional & Buku Kas Digital Bandung Raya**
 
-Bank Sampah Bersinar adalah aplikasi Android berbasis **Jetpack Compose (Material Design 3)** yang dirancang untuk mengelola seluruh rantai pasok daur ulang sampah kering di wilayah Bandung Raya. Aplikasi ini terhubung langsung dengan backend **Supabase Database (PostgreSQL)**, menyediakan sistem pencatatan digital (Digital Ledger Card), validasi penimbangan sampah on-site oleh kurir, pengelolaan stok gudang & harga daur ulang, otorisasi peran berjenjang (RBAC), serta pencatatan audit log sistem secara real-time.
+Bank Sampah Bersinar adalah aplikasi Android berbasis **Jetpack Compose (Material Design 3)** yang dirancang untuk mengelola seluruh rantai pasok daur ulang sampah kering di wilayah Bandung Raya. Aplikasi menggunakan **Supabase (PostgreSQL + GoTrue Auth + RLS + RPC)** sebagai *single source of truth*, dengan **Room** sebagai *read-only offline cache* dan **EncryptedSharedPreferences** untuk penyimpanan token sesi terenkripsi.
 
 ---
 
-## ⚡ Backend Database (Supabase PostgreSQL)
+## ⚡ Konfigurasi Backend (Supabase)
 
-Aplikasi ini telah terhubung langsung dengan server database **Supabase Real-time**:
-- **Supabase URL**: `https://yyxiykacwuwfkehjbedu.supabase.co`
-- **Publishable Anon Key**: `sb_publishable_9w6oRfR7i5W_yVJFJRTsdQ_fPRCOlg8`
-- **Rest Endpoint**: `https://yyxiykacwuwfkehjbedu.supabase.co/rest/v1/`
+Aplikasi membaca kredensial publik Supabase dari `local.properties` (tidak dilacak oleh Git) yang di-inject ke `BuildConfig`:
 
-### 🗄️ PostgreSQL Database Schema & Tables
-1. **`profiles`**: Menyimpan profil pengguna, nomor HP, alamat, peran (`warga`, `petugas`, `admin`, `super_admin`), dan saldo buku kas digital (`current_balance`).
-2. **`waste_categories`**: Katalog harga sampah real-time (harga beli warga `price_per_kg` & harga jual pabrik `factory_price_per_kg`), stok gudang `current_stock_kg`, dan kapasitas `max_capacity_kg`.
-3. **`pickup_requests`**: Logistik penjemputan sampah warga (alamat, jadwal slot waktu, status penjemputan, total berat aktual, dan total rupiah yang diperoleh).
-4. **`pickup_items`**: Detail item sampah per penjemputan (berat estimasi, berat aktual timbangan, dan harga terkunci).
-5. **`savings_ledger`**: Buku kas digital warga (`credit` setoran sampah / `debit` penarikan saldo, saldo sebelum & sesudah transaksi).
-6. **`warehouse_inventory_logs`**: Log pergerakan stok gudang (`inbound_pickup`, `outbound_factory_sale`).
-7. **SQL Trigger (`trg_on_pickup_completed`)**: Otomatis menghitung total berat aktual, menambah saldo warga di `profiles`, mencatat entri ke `savings_ledger`, dan memperbarui stok di `waste_categories` saat status penjemputan berubah menjadi `completed`.
-
----
-
-## 🎨 Theme & Palette (Monochromatic Green)
-
-Aplikasi dibangun dengan tema **Material Design 3 Monochromatic Green Palette** yang mencerminkan semangat ekologis dan keberlanjutan:
-- **Light Theme (Default)**: Bright background (`#F0FDF4`), Forest Green headers (`#166534`), Vibrant Leaf accents (`#16A34A`), and Light Green Progress Tracks (`#DCFCE7`).
-- **Dark Theme**: Deep Emerald surface (`#064E3B`), Dark Green container (`#14532D`), and High-Contrast Green indicators (`#22C55E`).
-- **Dynamic Sun/Moon Theme Switcher**: Dilengkapi dengan tombol pengubah tema dinamis (Sun / Moon icon) di header seluruh layar untuk berganti mode Terang/Gelap secara instan.
-
----
-
-## 🔐 Auth & Role Navigation Flow
-
-1. **Gate Awal (Logged-Out State)**: Aplikasi dibuka pertama kali di **Authentication Screen** (`AuthScreen.kt`).
-2. **Single-Gate Authentication**:
-   - Form masuk menggunakan No. WhatsApp / Email dan Kata Sandi.
-   - **Simulasi Redirect 4 Role**: 4 tombol jalan pintas cepat untuk pengujian multi-peran instan (Warga, Petugas Lapangan, Admin Gudang, Super Admin).
-   - Form **Registrasi Nasabah Baru** dengan pilihan Unit RW Binaan se-Bandung Raya.
-3. **Logout Flow ("Keluar")**:
-   - Di setiap header dashboard peran (Warga, Petugas, Admin Gudang, Super Admin) terdapat tombol **"Keluar" (Logout)** dengan ikon pintu keluar merah.
-   - Mengklik **Keluar** akan mereset sesi pengguna dan mengembalikan aplikasi ke layar Login (`AuthScreen.kt`).
-
----
-
-## 👥 Alur Kerja 4 Peran (Multi-Role Workflows)
-
-### 1. 🏡 Warga (Nasabah RW)
-- **Buku Kas Digital**:
-  - Saldo Digital Real-time (`Rp 383.000`)
-  - Total Sampah Disetor (`52.5 kg`)
-  - Kartu ID Buku Kas (`ID BSB-RW05-089`)
-- **Katalog Harga & Kalkulator Estimasi**:
-  - Filter kategori sampah (Plastik, Kertas, Logam, Kaca, Minyak).
-  - Kalkulator estimasi hasil Rupiah sebelum sampah ditimbang.
-- **Form Permintaan Penjemputan**:
-  - Pilih tanggal/jam penjemputan ("Hari ini 14:00", "Besok 09:00").
-  - Rincian jenis sampah & estimasi berat.
-- **Riwayat Mutasi Saldo & Penarikan**:
-  - Mutasi kredit setoran sampah (+Rp 66.000) dan debit penarikan (-Rp 50.000).
-  - Modal pengajuan penarikan saldo ke bank/e-wallet.
-
-### 2. 🛵 Petugas Lapangan (Kurir)
-- **Header Rute & Progres Muatan Bak**:
-  - Informasi nama kurir & wilayah binaan (e.g. "Petugas Lapangan RW 05 - Kang Dedi Supriadi").
-  - Progres kapasitas muatan bak motor/tossa: `58% (87 / 150 kg)`.
-- **Daftar Tugas Penjemputan**:
-  - Filter tugas ("Tugas Saya", "Menunggu Kurir", "Selesai").
-  - Kartu lokasi warga dengan tombol langsung **"Hubungi"** via telepon.
-- **Validasi Timbangan Digital On-Site**:
-  - Input kilogram aktual dari timbangan digital per kategori (PET Bening, Kardus, Aluminium).
-  - Otomatis menghitung kalkulasi Rupiah sesuai katalog harga real-time.
-  - Tombol **"Validasi & Simpan ke Buku Kas"**: Otomatis memperbarui saldo warga, menambah total berat, menambah stok gudang, mencatat mutasi kredit ke Supabase, dan merekam audit log.
-
-### 3. 🏭 Admin Gudang (Operasional) - 4 Tab
-- **Tab 1 - Stok Gudang**:
-  - Monitoring total stok terpilah (`1.469,5 kg`) dan estimasi nilai pabrik (`Rp 7,18 Jt`).
-  - Bar progres kapasitas per kategori dengan peringatan kapasitas >80%.
-  - Tombol kirim stok pabrik ("Kirim 300 kg PET ke Pabrik Daur Ulang").
-- **Tab 2 - Edit Harga**:
-  - Perbandingan live harga warga vs harga jual pabrik daur ulang.
-  - Editor harga instan terhubung Supabase `waste_categories`.
-- **Tab 3 - Verifikasi Penarikan (Buku Kas)**:
-  - Total saldo mengendap warga (`Rp 18.450.000`).
-  - Antrean verifikasi penarikan saldo warga dengan tombol **"Setujui & Catat Debit Buku Kas"**.
-- **Tab 4 - Penugasan Kurir (Rute)**:
-  - Penugasan jadwal penjemputan warga ke kurir lapangan dari dropdown.
-
-### 4. 🛡️ Super Admin (Administrator Aplikasi) - 3 Tab
-- **Tab 1 - Akun & Role (RBAC)**:
-  - Counter statistik (`324 Akun`, `8 Kurir`, `4 Admin`).
-  - Direktori pengguna & dropdown otorisasi role (`petugas`, `admin_gudang`, `warga`, `super_admin`).
-- **Tab 2 - Unit RW**:
-  - Master data unit RW binaan Bandung Raya & form aktivasi RW baru.
-- **Tab 3 - Audit & DB**:
-  - Health check server Supabase PostgreSQL (`ONLINE 99.9%`), Trigger SQL `trg_on_pickup_completed` (`Aktif`), dan RLS (`Terlindungi`).
-  - Timeline log audit aktivitas sistem & tombol **Trigger Backup Database**.
-
----
-
-## 🛠️ Tech Stack & Architecture
-
-- **Backend**: Supabase Backend (PostgreSQL, REST API, Triggers, RLS)
-- **Language**: Kotlin 2.2.10
-- **UI Framework**: Jetpack Compose with Material Design 3 Expressive UI
-- **Local Persistence & Cache**: Room 2.7.0 with KSP (Kotlin Symbol Processing)
-- **HTTP Client & Serialization**: Retrofit 2.12 + OkHttp 4.10 + Moshi Kotlin Codegen
-- **Architecture**: MVVM Clean Architecture with Reactive `StateFlow` and `Coroutines`
-- **Build System**: Gradle 9.2 with Kotlin DSL (`build.gradle.kts`) and Version Catalog (`libs.versions.toml`)
-
----
-
-## 📂 Source Code Structure
-
-```text
-app/src/main/java/com/example/myapplication/
-├── MainActivity.kt                     # Single Activity with AnimatedContent Role Transitions
-├── auth/
-│   └── AuthManager.kt                  # State Manager for Auth, Active User, Roles, & Theme Toggle
-├── data/
-│   ├── local/
-│   │   ├── AppDatabase.kt              # Room Database Configuration & Supabase Sync Initializer
-│   │   ├── Converters.kt               # Room Type Converters
-│   │   ├── DatabaseInitializer.kt      # Seed Data Fallback Initializer
-│   │   ├── dao/                        # Room DAOs (User, RwUnit, Waste, Pickup, Mutation, Inventory, Audit)
-│   │   └── entities/                   # Room Database Entities
-│   ├── model/                          # Domain Data Classes (User, RwUnit, WasteItem, PickupRequest, etc.)
-│   ├── remote/
-│   │   └── SupabaseClient.kt           # Supabase REST API Service & OkHttp Auth Interceptor
-│   └── repository/                     # Repositories sync Room Local Cache with Supabase Server
-├── ui/
-│   ├── admin/
-│   │   ├── AdminGudangScreen.kt        # 4-Tab Warehouse Admin Dashboard
-│   │   ├── AdminGudangViewModel.kt     # ViewModel for Warehouse Admin
-│   │   ├── EditPriceDialog.kt          # Waste Price Editor Modal
-│   │   └── EditStockDialog.kt          # Inventory Capacity Editor Modal
-│   ├── auth/
-│   │   └── AuthScreen.kt               # Single-Gate Auth & 4-Role Simulation Screen
-│   ├── petugas/
-│   │   ├── PetugasScreen.kt            # Courier Daily Route & Task List Screen
-│   │   ├── PetugasViewModel.kt         # ViewModel for Field Courier
-│   │   └── WeighingValidationDialog.kt # On-Site Digital Scale Weighing Modal
-│   ├── superadmin/
-│   │   ├── AddRwUnitDialog.kt          # New RW Unit Activation Modal
-│   │   ├── ChangeRoleDialog.kt         # RBAC Role Authorization Modal
-│   │   ├── SuperAdminScreen.kt         # 3-Tab Super Admin Portal
-│   │   └── SuperAdminViewModel.kt      # ViewModel for Super Admin
-│   ├── theme/
-│   │   ├── Color.kt                    # M3 Green Color Definitions
-│   │   ├── Theme.kt                    # BankSampahTheme Light & Dark Color Schemes
-│   │   └── Type.kt                     # Typography Configuration
-│   └── warga/
-│       ├── PickupRequestDialog.kt      # Pickup Scheduling Modal
-│       ├── WargaScreen.kt              # 4-Tab Resident Dashboard & Digital Ledger
-│       ├── WargaViewModel.kt           # ViewModel for Resident Features
-│       └── WithdrawalDialog.kt         # Cash Withdrawal Request Modal
+```properties
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_ANON_KEY=<publishable-or-anon-key>
 ```
 
+> Jangan pernah menyimpan URL proyek privat, `service_role` key, atau password database di dalam source code, test, maupun repositori Git. Panduan setup database lengkap ada di [docs/bootstrap.md](docs/bootstrap.md).
+
+### 🗄️ PostgreSQL Database Schema & Security
+1. **`rw_units`**: Master data unit RW binaan Bandung Raya (`code`, `name`, `kelurahan`, `kecamatan`, `city`, kurir penanggung jawab).
+2. **`profiles`**: Terhubung 1:1 (`ON DELETE CASCADE`) dengan `auth.users(id)` melalui trigger `handle_new_user()`, menyimpan `role` (`warga`, `petugas`, `admin`, `super_admin`), `rw_unit_id`, `current_balance`, dan `total_waste_kg`.
+3. **`waste_categories`**: Katalog harga warga (`price_per_kg`), harga jual pabrik (`factory_price_per_kg`), stok gudang (`current_stock_kg`), dan kapasitas (`max_capacity_kg`).
+4. **`pickup_requests` & `pickup_items`**: Permintaan penjemputan dengan `scheduled_at` (`timestamptz`) & `time_slot`, serta rincian item timbangan per kategori (`subtotal_rp` generated column).
+5. **`savings_ledger`**: Buku kas digital warga (`credit` setoran sampah / `debit` penarikan saldo) dengan indeks unik parsial per `pickup_id` untuk mencegah kredit ganda.
+6. **`withdrawal_requests`**: Antrean pengajuan penarikan saldo warga yang diproses melalui RPC `request_withdrawal` dan `decide_withdrawal`.
+7. **`factory_shipments` & `warehouse_inventory_logs`**: Pencatatan pengiriman stok ke pabrik (`ship_to_factory`) dan histori pergerakan stok gudang.
+8. **`audit_logs`**: Log audit *append-only* yang hanya dapat dibaca oleh `super_admin`.
+9. **SQL Trigger (`trg_on_pickup_completed`)**: Menghitung total berat & rupiah dari `pickup_items`, mengunci baris profil warga (`FOR UPDATE`), mengkredit saldo & `total_waste_kg`, mencatat `savings_ledger`, menambah stok `waste_categories` + `warehouse_inventory_logs`, serta merekam `audit_logs`.
+
 ---
 
-## 🚀 How to Build and Run
+## 🔐 Alur Autentikasi & Keamanan
 
-1. **Clone & Open Project**:
-   Buka direktori project di Android Studio.
+1. **Single-Gate Email Auth**: Masuk menggunakan email terdaftar dan kata sandi melalui Supabase GoTrue (`/auth/v1/token`). Login nomor HP belum didukung.
+2. **Registrasi Nasabah Baru**: Pilihan Unit RW diambil langsung dari tabel `rw_units`. Trigger `handle_new_user` otomatis membuat profil dengan role awal `warga` dan saldo `Rp 0`.
+3. **Session Persistence & Auto-Refresh**: `access_token` dan `refresh_token` disimpan di `EncryptedSharedPreferences`, dipulihkan otomatis saat aplikasi dibuka, serta di-refresh otomatis via OkHttp `Authenticator`.
+4. **Offline Read Cache**: Jika jaringan terputus, aplikasi menampilkan data cache Room terakhir beserta banner *Mode Offline*. Perubahan saldo, stok, atau status transaksi hanya dilakukan melalui RPC server.
+5. **`android:allowBackup="false"`**: Menonaktifkan backup otomatis Android untuk melindungi data lokal dan sesi.
 
-2. **Assemble Debug APK**:
-   ```bash
-   ./gradlew :app:assembleDebug
-   ```
+---
 
-3. **Run Unit Tests**:
+## 👥 Alur Kerja 4 Peran
+
+1. **Warga**: Melihat saldo & total berat dari `profiles`, katalog harga real-time, mengajukan penjemputan (`pickup_requests`), melihat riwayat mutasi (`savings_ledger` + `withdrawal_requests`), serta mengajukan penarikan saldo (`rpc/request_withdrawal`).
+2. **Petugas Lapangan**: Mengambil tugas pending di RW-nya (`rpc/assign_courier`) dan melakukan validasi timbangan per kategori (`rpc/complete_pickup`).
+3. **Admin Gudang**: Memantau stok gudang dari `waste_categories`, mengirim stok ke pabrik (`rpc/ship_to_factory`), mengubah harga warga/pabrik (`rpc/update_waste_price`), memverifikasi penarikan saldo (`rpc/decide_withdrawal`), dan menugaskan kurir (`rpc/assign_courier`).
+4. **Super Admin**: Mengelola otorisasi role pengguna (`rpc/set_user_role`), mengelola master data `rw_units`, dan memantau `audit_logs` (*append-only*).
+
+---
+
+## 🛠️ Tech Stack
+- **Backend**: Supabase (PostgreSQL, PostgREST, GoTrue Auth, RLS, Triggers, RPC)
+- **Language**: Kotlin 2.2.10
+- **UI**: Jetpack Compose + Material Design 3
+- **Local Cache**: Room 2.7.0 (KSP)
+- **Security**: AndroidX Security Crypto (`EncryptedSharedPreferences`)
+- **HTTP & JSON**: Retrofit 2.12 + OkHttp 4.10 + Moshi Codegen
+
+---
+
+## 🚀 Cara Build & Test
+
+1. Tambahkan `SUPABASE_URL` dan `SUPABASE_ANON_KEY` ke `local.properties`.
+2. Jalankan unit test:
    ```bash
    ./gradlew :app:testDebugUnitTest
    ```
-
----
-*Dikembangkan dengan standar kualitas tinggi untuk Bank Sampah Bersinar Bandung Raya.* 🌿
+3. Build Debug APK:
+   ```bash
+   ./gradlew :app:assembleDebug
+   ```
