@@ -74,6 +74,13 @@ import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.ui.theme.BankSampahTheme
 
+private enum class AuthRoute {
+    LOGIN,
+    REGISTER,
+    FORGOT_PASSWORD,
+    VERIFY_OTP
+}
+
 @Composable
 fun AuthScreen(
     isDarkTheme: Boolean,
@@ -88,6 +95,14 @@ fun AuthScreen(
         address: String,
         onResult: (Boolean, String?) -> Unit
     ) -> Unit,
+    onSendResetOtp: (email: String, onResult: (Boolean, String?) -> Unit) -> Unit = { _, cb -> cb(false, "Tidak tersedia") },
+    onResetPasswordWithOtp: (
+        email: String,
+        otpToken: String,
+        newPassword: String,
+        confirmPassword: String,
+        onResult: (Boolean, String?) -> Unit
+    ) -> Unit = { _, _, _, _, cb -> cb(false, "Tidak tersedia") },
     rwUnits: List<RwUnit> = emptyList(),
     onRefreshRwUnits: () -> Unit = {},
     failedAttempts: Int = 0,
@@ -95,53 +110,92 @@ fun AuthScreen(
     isLoading: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    var isRegisterView by remember { mutableStateOf(false) }
+    var currentRoute by remember { mutableStateOf(AuthRoute.LOGIN) }
     var loginInfoBanner by remember { mutableStateOf<String?>(null) }
+    var recoveryEmail by remember { mutableStateOf("") }
+    var recoveryInfoBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         onRefreshRwUnits()
     }
 
     AnimatedContent(
-        targetState = isRegisterView,
+        targetState = currentRoute,
         modifier = modifier,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "AuthViewStateTransition"
-    ) { showRegister ->
-        if (showRegister) {
-            RegisterView(
-                isDarkTheme = isDarkTheme,
-                isLoading = isLoading,
-                rwUnits = rwUnits,
-                onRefreshRwUnits = onRefreshRwUnits,
-                onToggleTheme = onToggleTheme,
-                onBackToLogin = { isRegisterView = false },
-                onRegisterSubmit = { name, email, phone, password, rwUnit, address, onError ->
-                    onRegisterSubmit(name, email, phone, password, rwUnit, address) { success, msg ->
-                        if (success) {
-                            loginInfoBanner = msg
-                            isRegisterView = false
-                        } else if (msg != null) {
-                            onError(msg)
+    ) { route ->
+        when (route) {
+            AuthRoute.REGISTER -> {
+                RegisterView(
+                    isDarkTheme = isDarkTheme,
+                    isLoading = isLoading,
+                    rwUnits = rwUnits,
+                    onRefreshRwUnits = onRefreshRwUnits,
+                    onToggleTheme = onToggleTheme,
+                    onBackToLogin = { currentRoute = AuthRoute.LOGIN },
+                    onRegisterSubmit = { name, email, phone, password, rwUnit, address, onError ->
+                        onRegisterSubmit(name, email, phone, password, rwUnit, address) { success, msg ->
+                            if (success) {
+                                loginInfoBanner = msg
+                                currentRoute = AuthRoute.LOGIN
+                            } else if (msg != null) {
+                                onError(msg)
+                            }
                         }
                     }
-                }
-            )
-        } else {
-            LoginView(
-                isDarkTheme = isDarkTheme,
-                failedAttempts = failedAttempts,
-                lockoutRemainingSeconds = lockoutRemainingSeconds,
-                isLoading = isLoading,
-                infoMessage = loginInfoBanner,
-                onDismissInfo = { loginInfoBanner = null },
-                onToggleTheme = onToggleTheme,
-                onLoginSubmit = onLoginSubmit,
-                onNavigateToRegister = {
-                    loginInfoBanner = null
-                    isRegisterView = true
-                }
-            )
+                )
+            }
+            AuthRoute.FORGOT_PASSWORD -> {
+                ForgotPasswordScreen(
+                    isDarkTheme = isDarkTheme,
+                    isLoading = isLoading,
+                    onToggleTheme = onToggleTheme,
+                    onBackToLogin = { currentRoute = AuthRoute.LOGIN },
+                    onSendOtpSubmit = onSendResetOtp,
+                    onOtpSentSuccess = { email, msg ->
+                        recoveryEmail = email
+                        recoveryInfoBanner = msg
+                        currentRoute = AuthRoute.VERIFY_OTP
+                    }
+                )
+            }
+            AuthRoute.VERIFY_OTP -> {
+                VerifyOtpScreen(
+                    email = recoveryEmail,
+                    initialInfoMessage = recoveryInfoBanner,
+                    isDarkTheme = isDarkTheme,
+                    isLoading = isLoading,
+                    onToggleTheme = onToggleTheme,
+                    onBack = { currentRoute = AuthRoute.FORGOT_PASSWORD },
+                    onResendOtp = onSendResetOtp,
+                    onResetPasswordSubmit = onResetPasswordWithOtp,
+                    onResetSuccess = {
+                        loginInfoBanner = "Kata sandi berhasil diperbarui! Silakan masuk dengan kata sandi baru Anda."
+                        currentRoute = AuthRoute.LOGIN
+                    }
+                )
+            }
+            AuthRoute.LOGIN -> {
+                LoginView(
+                    isDarkTheme = isDarkTheme,
+                    failedAttempts = failedAttempts,
+                    lockoutRemainingSeconds = lockoutRemainingSeconds,
+                    isLoading = isLoading,
+                    infoMessage = loginInfoBanner,
+                    onDismissInfo = { loginInfoBanner = null },
+                    onToggleTheme = onToggleTheme,
+                    onLoginSubmit = onLoginSubmit,
+                    onNavigateToForgotPassword = {
+                        loginInfoBanner = null
+                        currentRoute = AuthRoute.FORGOT_PASSWORD
+                    },
+                    onNavigateToRegister = {
+                        loginInfoBanner = null
+                        currentRoute = AuthRoute.REGISTER
+                    }
+                )
+            }
         }
     }
 }
@@ -156,6 +210,7 @@ private fun LoginView(
     onDismissInfo: () -> Unit,
     onToggleTheme: () -> Unit,
     onLoginSubmit: (emailOrPhone: String, passwordInput: String, onError: (String) -> Unit) -> Unit,
+    onNavigateToForgotPassword: () -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
     var phoneOrEmailInput by remember { mutableStateOf("") }
@@ -457,7 +512,23 @@ private fun LoginView(
                         )
                     )
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(
+                            text = "Lupa kata sandi?",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF166534),
+                            textDecoration = TextDecoration.Underline,
+                            modifier = Modifier.clickable { onNavigateToForgotPassword() }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Button(
                         onClick = {

@@ -93,6 +93,12 @@ class MainActivity : ComponentActivity() {
                                     address = address,
                                     onComplete = onResult
                                 )
+                            },
+                            onSendResetOtp = { email, onResult ->
+                                authManager.sendPasswordResetOtp(email, onResult)
+                            },
+                            onResetPasswordWithOtp = { email, otp, newPass, confirmPass, onResult ->
+                                authManager.resetPasswordWithOtp(email, otp, newPass, confirmPass, onResult)
                             }
                         )
                     } else {

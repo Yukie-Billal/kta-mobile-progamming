@@ -36,6 +36,7 @@ class AuthManager private constructor(
     private val db = AppDatabase.getInstance(context.applicationContext)
     private val userRepository = UserRepository(db.userDao(), api)
     private val rwUnitRepository = RwUnitRepository(db.rwUnitDao(), api)
+    private val passwordRecoveryManager = PasswordRecoveryManager(api)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val rwUnits: Flow<List<RwUnit>> = rwUnitRepository.getAllRwUnits()
@@ -479,6 +480,59 @@ class AuthManager private constructor(
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     onComplete(false, "Terjadi kesalahan saat registrasi: ${e.localizedMessage ?: "Coba lagi"}")
+                }
+            } finally {
+                _isAuthLoading.value = false
+            }
+        }
+    }
+
+    fun sendPasswordResetOtp(
+        email: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        scope.launch {
+            _isAuthLoading.value = true
+            try {
+                val result = passwordRecoveryManager.requestOtp(email)
+                withContext(Dispatchers.Main) {
+                    result.onSuccess { msg -> onResult(true, msg) }
+                        .onFailure { err -> onResult(false, err.localizedMessage) }
+                }
+            } finally {
+                _isAuthLoading.value = false
+            }
+        }
+    }
+
+    fun resetPasswordWithOtp(
+        email: String,
+        otpToken: String,
+        newPassword: String,
+        confirmPassword: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        scope.launch {
+            _isAuthLoading.value = true
+            try {
+                val result = passwordRecoveryManager.verifyOtpAndResetPassword(
+                    email = email,
+                    otpToken = otpToken,
+                    newPassword = newPassword,
+                    confirmPassword = confirmPassword,
+                    onClearSession = {
+                        clearSessionTokensOnly()
+                        _currentUser.value = null
+                        _activeRole.value = UserRole.WARGA
+                        _isLoggedIn.value = false
+                    }
+                )
+                withContext(Dispatchers.Main) {
+                    result.onSuccess {
+                        onResult(true, "Kata sandi berhasil diperbarui! Silakan masuk dengan kata sandi baru Anda.")
+                    }.onFailure { err ->
+                        onResult(false, err.localizedMessage)
+                    }
                 }
             } finally {
                 _isAuthLoading.value = false
