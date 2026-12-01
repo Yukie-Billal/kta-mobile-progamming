@@ -14,7 +14,12 @@ SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_ANON_KEY=<publishable-or-anon-key>
 ```
 
-> Jangan pernah menyimpan URL proyek privat, `service_role` key, atau password database di dalam source code, test, maupun repositori Git. Panduan setup database lengkap ada di [docs/bootstrap.md](docs/bootstrap.md).
+> Jangan pernah menyimpan URL proyek privat, `service_role` key, atau password database di dalam source code, test, maupun repositori Git.
+> - Panduan setup & bootstrap `super_admin`: [docs/bootstrap.md](docs/bootstrap.md)
+> - Konfigurasi OTP Lupa Kata Sandi: [docs/forgot-password.md](docs/forgot-password.md)
+> - Diagram skema database (ERD): [docs/erd.md](docs/erd.md)
+> - Skrip audit RLS/trigger/constraint: [supabase/audit.sql](supabase/audit.sql)
+> - Seed master data manual: [supabase/seed.sql](supabase/seed.sql)
 
 ### 🗄️ PostgreSQL Database Schema & Security
 1. **`rw_units`**: Master data unit RW binaan Bandung Raya (`code`, `name`, `kelurahan`, `kecamatan`, `city`, kurir penanggung jawab).
@@ -31,7 +36,7 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
 
 ## 🔐 Alur Autentikasi & Keamanan
 
-1. **Single-Gate Email Auth**: Masuk menggunakan email terdaftar dan kata sandi melalui Supabase GoTrue (`/auth/v1/token`). Login nomor HP belum didukung.
+1. **Single-Gate Email Auth & Lupa Kata Sandi**: Masuk menggunakan email terdaftar dan kata sandi melalui Supabase GoTrue (`/auth/v1/token`). Login nomor HP belum didukung. Fitur **Lupa Kata Sandi** menggunakan alur OTP 6 digit (`/auth/v1/recover` → `/auth/v1/verify` → `PUT /auth/v1/user`) tanpa deep link.
 2. **Registrasi Nasabah Baru**: Pilihan Unit RW diambil langsung dari tabel `rw_units`. Trigger `handle_new_user` otomatis membuat profil dengan role awal `warga` dan saldo `Rp 0`.
 3. **Session Persistence & Auto-Refresh**: `access_token` dan `refresh_token` disimpan di `EncryptedSharedPreferences`, dipulihkan otomatis saat aplikasi dibuka, serta di-refresh otomatis via OkHttp `Authenticator`.
 4. **Offline Read Cache**: Jika jaringan terputus, aplikasi menampilkan data cache Room terakhir beserta banner *Mode Offline*. Perubahan saldo, stok, atau status transaksi hanya dilakukan melalui RPC server.
