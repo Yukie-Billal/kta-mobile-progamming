@@ -21,5 +21,6 @@ data class Mutation(
     val timestamp: Long = System.currentTimeMillis(),
     val status: MutationStatus = MutationStatus.COMPLETED,
     val description: String,
-    val rwUnitId: String
+    val rwUnitId: String,
+    val withdrawalId: String? = null
 )

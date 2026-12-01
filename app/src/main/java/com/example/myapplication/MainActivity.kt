@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
             val failedAttempts by authManager.failedAttempts.collectAsState()
             val lockoutRemainingSeconds by authManager.lockoutRemainingSeconds.collectAsState()
             val isAuthLoading by authManager.isAuthLoading.collectAsState()
+            val rwUnits by authManager.rwUnits.collectAsState(initial = emptyList())
 
             BankSampahTheme(darkTheme = isDarkTheme) {
                 Surface(
@@ -59,6 +60,8 @@ class MainActivity : ComponentActivity() {
                         AuthScreen(
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { authManager.toggleTheme() },
+                            rwUnits = rwUnits,
+                            onRefreshRwUnits = { authManager.refreshRwUnits() },
                             failedAttempts = failedAttempts,
                             lockoutRemainingSeconds = lockoutRemainingSeconds,
                             isLoading = isAuthLoading,

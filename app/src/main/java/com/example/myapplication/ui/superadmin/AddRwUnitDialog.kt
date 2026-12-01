@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Map
@@ -39,13 +40,14 @@ import androidx.compose.ui.window.Dialog
 @Composable
 fun AddRwUnitDialog(
     onDismiss: () -> Unit,
-    onSubmit: (rwName: String, kelurahan: String, kecamatan: String, city: String, assignedCourier: String) -> Unit
+    onSubmit: (code: String, rwName: String, kelurahan: String, kecamatan: String, city: String, assignedCourier: String) -> Unit
 ) {
-    var rwName by remember { mutableStateOf("RW 07 Pasteur") }
-    var kelurahan by remember { mutableStateOf("Pasteur") }
-    var kecamatan by remember { mutableStateOf("Sukajadi") }
+    var code by remember { mutableStateOf("") }
+    var rwName by remember { mutableStateOf("") }
+    var kelurahan by remember { mutableStateOf("") }
+    var kecamatan by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("Kota Bandung") }
-    var assignedCourier by remember { mutableStateOf("Budi Santoso") }
+    var assignedCourier by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -86,10 +88,29 @@ fun AddRwUnitDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 OutlinedTextField(
+                    value = code,
+                    onValueChange = {
+                        code = it
+                        errorMessage = null
+                    },
+                    label = { Text("Kode Unit RW") },
+                    placeholder = { Text("Contoh: rw_07_pasteur") },
+                    leadingIcon = { Icon(Icons.Default.Code, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
                     value = rwName,
-                    onValueChange = { rwName = it },
+                    onValueChange = {
+                        rwName = it
+                        errorMessage = null
+                    },
                     label = { Text("Nama Unit RW") },
-                    placeholder = { Text("Contoh: RW 05 Sukajadi") },
+                    placeholder = { Text("Contoh: RW 07 Pasteur") },
                     leadingIcon = { Icon(Icons.Default.HomeWork, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -100,8 +121,12 @@ fun AddRwUnitDialog(
 
                 OutlinedTextField(
                     value = kelurahan,
-                    onValueChange = { kelurahan = it },
+                    onValueChange = {
+                        kelurahan = it
+                        errorMessage = null
+                    },
                     label = { Text("Kelurahan") },
+                    placeholder = { Text("Contoh: Pasteur") },
                     leadingIcon = { Icon(Icons.Default.Map, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -112,8 +137,12 @@ fun AddRwUnitDialog(
 
                 OutlinedTextField(
                     value = kecamatan,
-                    onValueChange = { kecamatan = it },
+                    onValueChange = {
+                        kecamatan = it
+                        errorMessage = null
+                    },
                     label = { Text("Kecamatan") },
+                    placeholder = { Text("Contoh: Sukajadi") },
                     leadingIcon = { Icon(Icons.Default.Map, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -137,7 +166,7 @@ fun AddRwUnitDialog(
                 OutlinedTextField(
                     value = assignedCourier,
                     onValueChange = { assignedCourier = it },
-                    label = { Text("Kurir Penanggung Jawab") },
+                    label = { Text("Nama Kurir Penanggung Jawab (Opsional)") },
                     leadingIcon = { Icon(Icons.Default.PersonPin, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -157,10 +186,13 @@ fun AddRwUnitDialog(
 
                 Button(
                     onClick = {
-                        if (rwName.isBlank() || kelurahan.isBlank()) {
-                            errorMessage = "Silakan lengkapi nama RW dan kelurahan"
+                        val normalizedCode = code.trim().lowercase().ifBlank {
+                            rwName.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                        }
+                        if (rwName.isBlank() || kelurahan.isBlank() || kecamatan.isBlank() || normalizedCode.isBlank()) {
+                            errorMessage = "Silakan lengkapi nama RW, kelurahan, dan kecamatan"
                         } else {
-                            onSubmit(rwName, kelurahan, kecamatan, city, assignedCourier)
+                            onSubmit(normalizedCode, rwName.trim(), kelurahan.trim(), kecamatan.trim(), city.trim(), assignedCourier.trim())
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

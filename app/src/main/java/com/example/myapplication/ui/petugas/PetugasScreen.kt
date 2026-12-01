@@ -42,7 +42,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.model.PickupStatus
+import com.example.myapplication.ui.components.OfflineBanner
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PetugasScreen(
     viewModel: PetugasViewModel,
@@ -71,9 +76,13 @@ fun PetugasScreen(
     modifier: Modifier = Modifier
 ) {
     val currentCourier by viewModel.currentCourier.collectAsState()
+    val wasteCatalog by viewModel.wasteCatalog.collectAsState()
     val filterTab by viewModel.filterTab.collectAsState()
     val filteredPickups by viewModel.filteredPickups.collectAsState()
     val allPickups by viewModel.allPickups.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isOffline by viewModel.isOffline.collectAsState()
+    val syncError by viewModel.syncError.collectAsState()
 
     var selectedPickupForWeighing by remember { mutableStateOf<PickupRequest?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -82,16 +91,33 @@ fun PetugasScreen(
 
     val tabs = listOf("Tugas Saya", "Menunggu Kurir", "Selesai")
 
+    LaunchedEffect(currentCourier?.id) {
+        if (currentCourier != null) {
+            viewModel.refreshData()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshData() },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                OfflineBanner(
+                    isOffline = isOffline,
+                    errorMessage = syncError,
+                    onRetry = { viewModel.refreshData() }
+                )
             // Route Header Card with Integrated Theme Switcher & Logout
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -120,7 +146,7 @@ fun PetugasScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "Petugas (${currentCourier?.rwUnitId ?: "RW 05"}) - ${currentCourier?.name ?: "Kurir"}",
+                                    text = "Petugas (${currentCourier?.rwUnitName?.ifBlank { currentCourier?.rwUnitId.orEmpty() } ?: "-"}) - ${currentCourier?.name ?: "Kurir"}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -249,22 +275,36 @@ fun PetugasScreen(
                         PetugasTaskCard(
                             pickup = pickup,
                             onAssignClick = {
-                                viewModel.assignPickupToMe(pickup) {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("Tugas berhasil diambil!")
+                                viewModel.assignPickupToMe(
+                                    pickup = pickup,
+                                    onSuccess = {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Tugas berhasil diambil!")
+                                        }
+                                    },
+                                    onError = { err ->
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(err)
+                                        }
                                     }
-                                }
+                                )
                             },
                             onWeighClick = {
                                 selectedPickupForWeighing = pickup
                             },
                             onCallClick = { phone ->
-                                try {
-                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
+                                if (phone.isBlank()) {
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("Nomor telepon warga: $phone")
+                                        snackbarHostState.showSnackbar("Nomor telepon warga belum tersedia")
+                                    }
+                                } else {
+                                    try {
+                                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+                                        context.startActivity(intent)
+                                    } catch (e: Exception) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Nomor telepon warga: $phone")
+                                        }
                                     }
                                 }
                             }
@@ -273,22 +313,29 @@ fun PetugasScreen(
                 }
             }
         }
+        }
     }
 
     if (selectedPickupForWeighing != null) {
         WeighingValidationDialog(
             pickupRequest = selectedPickupForWeighing!!,
+            wasteCatalog = wasteCatalog,
             onDismiss = { selectedPickupForWeighing = null },
-            onConfirmValidation = { actualWeightKg, totalEarnings, primaryCategoryName ->
+            onConfirmValidation = { items ->
                 viewModel.completeWeighingValidation(
                     pickup = selectedPickupForWeighing!!,
-                    actualWeightKg = actualWeightKg,
-                    totalEarnings = totalEarnings,
-                    primaryCategoryName = primaryCategoryName,
-                    onSuccess = {
+                    items = items,
+                    onSuccess = { res ->
                         selectedPickupForWeighing = null
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Timbangan berhasil divalidasi! Saldo Rp ${totalEarnings.toInt()} telah dicatat ke Buku Kas Warga.")
+                            snackbarHostState.showSnackbar(
+                                "Timbangan valid (${res.totalActualWeightKg} kg)! Saldo Rp ${res.totalEarnedRp.toInt()} dikreditkan."
+                            )
+                        }
+                    },
+                    onError = { err ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(err)
                         }
                     }
                 )
@@ -337,7 +384,7 @@ fun PetugasTaskCard(
                 Icon(Icons.Default.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "${pickup.address} (${pickup.rwUnitId})",
+                    text = "${pickup.address} (${pickup.rwUnitName.ifBlank { pickup.rwUnitId }})",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -357,7 +404,7 @@ fun PetugasTaskCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Estimasi Berat: ${pickup.estimatedWeightKg} kg | Waktu: ${pickup.scheduledDate}",
+                        text = "Estimasi Berat: ${pickup.estimatedWeightKg} kg | Waktu: ${pickup.timeSlot}",
                         style = MaterialTheme.typography.labelSmall
                     )
                     if (!pickup.notes.isNullOrBlank()) {

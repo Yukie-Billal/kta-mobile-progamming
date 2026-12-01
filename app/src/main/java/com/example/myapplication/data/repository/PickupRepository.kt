@@ -1,17 +1,24 @@
 package com.example.myapplication.data.repository
 
-import com.example.myapplication.data.local.DatabaseInitializer
 import com.example.myapplication.data.local.dao.PickupDao
 import com.example.myapplication.data.local.entities.toDomainModel
 import com.example.myapplication.data.local.entities.toEntity
 import com.example.myapplication.data.model.PickupRequest
-import com.example.myapplication.data.model.PickupStatus
-import com.example.myapplication.data.remote.PickupRequestDto
+import com.example.myapplication.data.remote.AssignCourierRpcRequest
+import com.example.myapplication.data.remote.CompletePickupItemParam
+import com.example.myapplication.data.remote.CompletePickupRpcRequest
+import com.example.myapplication.data.remote.CompletePickupRpcResponse
+import com.example.myapplication.data.remote.RemoteMappers.toDomain
+import com.example.myapplication.data.remote.SupabaseApiService
 import com.example.myapplication.data.remote.SupabaseClient
+import com.example.myapplication.data.remote.ensureSuccess
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class PickupRepository(private val pickupDao: PickupDao) {
+class PickupRepository(
+    private val pickupDao: PickupDao,
+    private val api: SupabaseApiService = SupabaseClient.apiService
+) {
 
     fun getAllPickupRequests(): Flow<List<PickupRequest>> =
         pickupDao.getAllPickupRequests().map { entities -> entities.map { it.toDomainModel() } }
@@ -22,125 +29,71 @@ class PickupRepository(private val pickupDao: PickupDao) {
     fun getPickupsByCourier(courierId: String): Flow<List<PickupRequest>> =
         pickupDao.getPickupsByCourier(courierId).map { entities -> entities.map { it.toDomainModel() } }
 
-    suspend fun getPickupById(id: String): PickupRequest? =
-        pickupDao.getPickupById(id)?.toDomainModel()
+    suspend fun syncWithSupabase(wargaIdFilter: String? = null): Result<List<PickupRequest>> = runCatching {
+        val remotePickups = if (!wargaIdFilter.isNullOrBlank()) {
+            api.getPickupRequestsByWarga("eq.$wargaIdFilter")
+        } else {
+            api.getPickupRequests()
+        }
+        val domainPickups = remotePickups.map { it.toDomain() }
+        pickupDao.replaceAll(domainPickups.map { it.toEntity() })
+        domainPickups
+    }
 
-    suspend fun syncWithSupabase() {
-        try {
-            val remotePickups = SupabaseClient.apiService.getPickupRequests()
-            if (remotePickups.isNotEmpty()) {
-                val domainPickups = remotePickups.map { dto ->
-                    val domainStatus = when (dto.status.lowercase()) {
-                        "scheduled", "assigned" -> PickupStatus.ASSIGNED
-                        "in_progress", "picked_up" -> PickupStatus.IN_PROGRESS
-                        "completed" -> PickupStatus.COMPLETED
-                        "cancelled" -> PickupStatus.CANCELLED
-                        else -> PickupStatus.PENDING
-                    }
-                    PickupRequest(
-                        id = dto.id ?: "PR-${System.currentTimeMillis()}",
-                        residentId = dto.wargaId,
-                        residentName = "Warga (Nasabah RW)",
-                        residentPhone = "0812-3456-7890",
-                        address = dto.pickupAddress,
-                        rwUnitId = "rw_05_sukajadi",
-                        wasteTypeSummary = dto.notes ?: "Sampah Terpilah",
-                        estimatedWeightKg = dto.totalEstimatedWeightKg,
-                        actualWeightKg = if (dto.totalActualWeightKg > 0) dto.totalActualWeightKg else null,
-                        totalEarnings = if (dto.totalEarnedRp > 0) dto.totalEarnedRp else null,
-                        scheduledDate = dto.scheduledDate,
-                        status = domainStatus,
-                        assignedCourierId = dto.petugasId,
-                        assignedCourierName = if (dto.petugasId != null) "Kang Dedi Supriadi" else null,
-                        notes = dto.notes
-                    )
-                }
-                pickupDao.insertPickupRequests(domainPickups.map { it.toEntity() })
-            } else {
-                pickupDao.insertPickupRequests(DatabaseInitializer.seedPickupRequests)
+    suspend fun createPickupRequest(
+        wargaId: String,
+        pickupAddress: String,
+        wasteSummary: String,
+        estimatedWeightKg: Double,
+        scheduledAtIso: String,
+        timeSlot: String,
+        notes: String?
+    ): Result<PickupRequest> = runCatching {
+        val combinedNotes = buildString {
+            append(wasteSummary.trim())
+            if (!notes.isNullOrBlank()) {
+                append(" | Catatan: ")
+                append(notes.trim())
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            pickupDao.insertPickupRequests(DatabaseInitializer.seedPickupRequests)
         }
+        val payload = mapOf(
+            "warga_id" to wargaId,
+            "scheduled_at" to scheduledAtIso,
+            "time_slot" to timeSlot,
+            "pickup_address" to pickupAddress,
+            "notes" to combinedNotes,
+            "status" to "pending",
+            "total_estimated_weight_kg" to estimatedWeightKg
+        )
+        val created = api.createPickupRequest(payload).firstOrNull()?.toDomain()
+            ?: error("Server tidak mengembalikan data penjemputan.")
+        syncWithSupabase(wargaIdFilter = wargaId).getOrNull() ?: run {
+            pickupDao.insertPickupRequest(created.toEntity())
+        }
+        created
     }
 
-    private fun isValidUuid(value: String): Boolean {
-        return try {
-            java.util.UUID.fromString(value)
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    suspend fun insertPickupRequest(request: PickupRequest) {
-        pickupDao.insertPickupRequest(request.toEntity())
-        try {
-            SupabaseClient.apiService.createPickupRequest(
-                PickupRequestDto(
-                    id = if (isValidUuid(request.id)) request.id else null,
-                    wargaId = request.residentId,
-                    petugasId = request.assignedCourierId,
-                    scheduledDate = request.scheduledDate,
-                    pickupAddress = request.address,
-                    notes = request.wasteTypeSummary,
-                    status = request.status.name.lowercase(),
-                    totalEstimatedWeightKg = request.estimatedWeightKg,
-                    totalActualWeightKg = request.actualWeightKg ?: 0.0,
-                    totalEarnedRp = request.totalEarnings ?: 0.0
-                )
+    suspend fun assignCourier(pickupId: String, courierId: String): Result<Unit> = runCatching {
+        api.assignCourierRpc(
+            AssignCourierRpcRequest(
+                pickupId = pickupId,
+                courierId = courierId
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        ).ensureSuccess()
+        syncWithSupabase().getOrThrow()
     }
 
-    suspend fun updatePickupRequest(request: PickupRequest) {
-        pickupDao.updatePickupRequest(request.toEntity())
-        try {
-            SupabaseClient.apiService.updatePickupRequest(
-                idQuery = "eq.${request.id}",
-                request = mapOf(
-                    "status" to request.status.name.lowercase(),
-                    "petugas_id" to request.assignedCourierId,
-                    "total_actual_weight_kg" to (request.actualWeightKg ?: 0.0),
-                    "total_earned_rp" to (request.totalEarnings ?: 0.0)
-                )
+    suspend fun completePickup(
+        pickupId: String,
+        items: List<CompletePickupItemParam>
+    ): Result<CompletePickupRpcResponse> = runCatching {
+        val response = api.completePickupRpc(
+            CompletePickupRpcRequest(
+                pickupId = pickupId,
+                items = items
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    suspend fun assignCourier(id: String, courierId: String, courierName: String) {
-        pickupDao.assignCourier(id, courierId, courierName, PickupStatus.ASSIGNED)
-        try {
-            SupabaseClient.apiService.updatePickupRequest(
-                idQuery = "eq.$id",
-                request = mapOf(
-                    "status" to "assigned",
-                    "petugas_id" to courierId
-                )
-            )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    suspend fun completePickup(id: String, weightKg: Double, earnings: Double) {
-        pickupDao.completePickup(id, weightKg, earnings, PickupStatus.COMPLETED)
-        try {
-            SupabaseClient.apiService.updatePickupRequest(
-                idQuery = "eq.$id",
-                request = mapOf(
-                    "status" to "completed",
-                    "total_actual_weight_kg" to weightKg,
-                    "total_earned_rp" to earnings
-                )
-            )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        )
+        syncWithSupabase().getOrThrow()
+        response
     }
 }

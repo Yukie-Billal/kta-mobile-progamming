@@ -4,26 +4,47 @@ import com.example.myapplication.data.local.dao.RwUnitDao
 import com.example.myapplication.data.local.entities.toDomainModel
 import com.example.myapplication.data.local.entities.toEntity
 import com.example.myapplication.data.model.RwUnit
+import com.example.myapplication.data.remote.RemoteMappers.toDomain
+import com.example.myapplication.data.remote.RwUnitDto
+import com.example.myapplication.data.remote.SupabaseApiService
+import com.example.myapplication.data.remote.SupabaseClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class RwUnitRepository(private val rwUnitDao: RwUnitDao) {
+class RwUnitRepository(
+    private val rwUnitDao: RwUnitDao,
+    private val api: SupabaseApiService = SupabaseClient.apiService
+) {
 
     fun getAllRwUnits(): Flow<List<RwUnit>> =
         rwUnitDao.getAllRwUnits().map { entities -> entities.map { it.toDomainModel() } }
 
-    suspend fun getRwUnitById(id: String): RwUnit? =
-        rwUnitDao.getRwUnitById(id)?.toDomainModel()
-
-    suspend fun insertRwUnit(rwUnit: RwUnit) {
-        rwUnitDao.insertRwUnit(rwUnit.toEntity())
+    suspend fun syncWithSupabase(): Result<List<RwUnit>> = runCatching {
+        val remoteUnits = api.getRwUnits()
+        val domainUnits = remoteUnits.map { it.toDomain() }
+        rwUnitDao.replaceAll(domainUnits.map { it.toEntity() })
+        domainUnits
     }
 
-    suspend fun updateRwUnit(rwUnit: RwUnit) {
-        rwUnitDao.updateRwUnit(rwUnit.toEntity())
-    }
-
-    suspend fun deleteRwUnit(id: String) {
-        rwUnitDao.deleteRwUnit(id)
+    suspend fun addRwUnit(
+        code: String,
+        rwName: String,
+        kelurahan: String,
+        kecamatan: String,
+        city: String,
+        assignedCourierName: String
+    ): Result<RwUnit> = runCatching {
+        val created = api.createRwUnit(
+            RwUnitDto(
+                code = code,
+                name = rwName,
+                kelurahan = kelurahan,
+                kecamatan = kecamatan,
+                city = city,
+                assignedCourierName = assignedCourierName.ifBlank { null }
+            )
+        ).firstOrNull()?.toDomain() ?: error("Gagal menyimpan unit RW ke server.")
+        syncWithSupabase().getOrThrow()
+        created
     }
 }

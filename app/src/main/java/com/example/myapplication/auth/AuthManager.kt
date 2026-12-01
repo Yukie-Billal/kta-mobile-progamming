@@ -2,11 +2,13 @@ package com.example.myapplication.auth
 
 import android.content.Context
 import com.example.myapplication.data.local.AppDatabase
+import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.remote.AuthRequestDto
-import com.example.myapplication.data.remote.ProfileDto
+import com.example.myapplication.data.remote.RemoteMappers.toDomain
 import com.example.myapplication.data.remote.SupabaseClient
+import com.example.myapplication.data.repository.RwUnitRepository
 import com.example.myapplication.data.repository.UserRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +27,16 @@ class AuthManager private constructor(context: Context) {
 
     private val db = AppDatabase.getInstance(context.applicationContext)
     private val userRepository = UserRepository(db.userDao())
+    private val rwUnitRepository = RwUnitRepository(db.rwUnitDao())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val rwUnits = rwUnitRepository.getAllRwUnits()
+
+    fun refreshRwUnits() {
+        scope.launch {
+            rwUnitRepository.syncWithSupabase()
+        }
+    }
 
     private val _currentUser = MutableStateFlow<User?>(null)
     val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
@@ -183,33 +194,16 @@ class AuthManager private constructor(context: Context) {
                 // 2. Query ONLY the authenticated user's profile using JWT & RLS
                 val remoteProfiles = try {
                     SupabaseClient.apiService.queryProfiles("eq.$authUserId")
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     emptyList()
                 }
 
                 val remoteMatch = remoteProfiles.firstOrNull()
                 val userEmail = authRes.user.email
-                    ?: if (isEmail) trimmedInput.lowercase() else "${(remoteMatch?.fullName ?: cleanPhone).lowercase().replace(" ", "")}@bsb.id"
+                    ?: if (isEmail) trimmedInput.lowercase() else ""
 
                 val matchedUser = if (remoteMatch != null) {
-                    val domainRole = when (remoteMatch.role.lowercase()) {
-                        "petugas" -> UserRole.PETUGAS_LAPANGAN
-                        "admin" -> UserRole.ADMIN_GUDANG
-                        "super_admin" -> UserRole.SUPER_ADMIN
-                        else -> UserRole.WARGA
-                    }
-
-                    User(
-                        id = remoteMatch.id,
-                        name = remoteMatch.fullName,
-                        email = userEmail,
-                        phone = remoteMatch.phoneNumber ?: if (!isEmail) cleanPhone else "",
-                        role = domainRole,
-                        rwUnitId = remoteMatch.rwUnit ?: "rw_05_sukajadi",
-                        balance = remoteMatch.currentBalance,
-                        totalWasteKg = 0.0,
-                        address = remoteMatch.address ?: "Bandung Raya"
-                    ).also {
+                    remoteMatch.toDomain(userEmail).also {
                         userRepository.saveLocalUser(it)
                     }
                 } else {
@@ -219,12 +213,10 @@ class AuthManager private constructor(context: Context) {
                         email = userEmail,
                         phone = authRes.user.phone ?: if (!isEmail) cleanPhone else "",
                         role = UserRole.WARGA,
-                        rwUnitId = "rw_05_sukajadi",
-                        balance = 0.0,
-                        totalWasteKg = 0.0,
+                        rwUnitId = "",
                         address = "Bandung Raya"
                     ).also {
-                        userRepository.saveUser(it)
+                        userRepository.saveLocalUser(it)
                     }
                 }
 
@@ -279,7 +271,8 @@ class AuthManager private constructor(context: Context) {
                         data = mapOf(
                             "full_name" to cleanName,
                             "phone_number" to cleanPhone,
-                            "rw_unit" to rwUnitId
+                            "rw_unit_id" to rwUnitId,
+                            "address" to cleanAddress
                         )
                     )
                 )
@@ -292,39 +285,24 @@ class AuthManager private constructor(context: Context) {
                     return@launch
                 }
 
-                val newUser = User(
-                    id = registeredId,
-                    name = cleanName,
-                    email = cleanEmail,
-                    phone = cleanPhone,
-                    role = UserRole.WARGA,
-                    rwUnitId = rwUnitId,
-                    address = cleanAddress,
-                    balance = 0.0,
-                    totalWasteKg = 0.0
-                )
-
+                // Trigger handle_new_user() creates profile automatically on auth.users INSERT
                 val accessToken = signUpRes.accessToken
                 if (!accessToken.isNullOrBlank()) {
                     SupabaseClient.setAccessToken(accessToken)
-                    try {
-                        SupabaseClient.apiService.createProfile(
-                            ProfileDto(
-                                id = registeredId,
-                                fullName = cleanName,
-                                phoneNumber = cleanPhone,
-                                role = "warga",
-                                rwUnit = rwUnitId,
-                                address = cleanAddress,
-                                currentBalance = 0.0
-                            )
-                        )
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                    userRepository.saveLocalUser(newUser)
+                    val syncedProfile = userRepository.syncCurrentUserProfile(registeredId, cleanEmail).getOrNull()
+                    val newUser = syncedProfile ?: User(
+                        id = registeredId,
+                        name = cleanName,
+                        email = cleanEmail,
+                        phone = cleanPhone,
+                        role = UserRole.WARGA,
+                        rwUnitId = rwUnitId,
+                        address = cleanAddress,
+                        balance = 0.0,
+                        totalWasteKg = 0.0
+                    ).also { userRepository.saveLocalUser(it) }
                     _currentUser.value = newUser
-                    _activeRole.value = UserRole.WARGA
+                    _activeRole.value = newUser.role
                     _isLoggedIn.value = true
                     withContext(Dispatchers.Main) {
                         onComplete(true, null)

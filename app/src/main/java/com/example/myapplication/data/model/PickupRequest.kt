@@ -15,14 +15,16 @@ data class PickupRequest(
     val residentPhone: String,
     val address: String,
     val rwUnitId: String,
-    val wasteTypeSummary: String, // e.g., "PET (3kg), Kardus (5kg)"
+    val rwUnitName: String = "",
+    val wasteTypeSummary: String,
     val estimatedWeightKg: Double,
     val actualWeightKg: Double? = null,
     val totalEarnings: Double? = null,
     val status: PickupStatus = PickupStatus.PENDING,
     val assignedCourierId: String? = null,
     val assignedCourierName: String? = null,
-    val scheduledDate: String, // e.g. "2025-05-20" or "Hari ini, 14:00"
+    val scheduledAt: String = "",
+    val timeSlot: String = "08:00 - 10:00 WIB",
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
     val notes: String? = null

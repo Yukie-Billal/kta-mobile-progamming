@@ -20,21 +20,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +47,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,7 +59,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,12 +68,14 @@ import com.example.myapplication.data.model.AuditLog
 import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.UserRole
+import com.example.myapplication.ui.components.OfflineBanner
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SuperAdminScreen(
     viewModel: SuperAdminViewModel,
@@ -86,6 +88,9 @@ fun SuperAdminScreen(
     val allUsers by viewModel.allUsers.collectAsState()
     val rwUnits by viewModel.rwUnits.collectAsState()
     val auditLogs by viewModel.auditLogs.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isOffline by viewModel.isOffline.collectAsState()
+    val syncError by viewModel.syncError.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedUserForRoleChange by remember { mutableStateOf<User?>(null) }
@@ -93,6 +98,12 @@ fun SuperAdminScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(currentAdmin?.id) {
+        if (currentAdmin != null) {
+            viewModel.refreshData()
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -156,95 +167,102 @@ fun SuperAdminScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshData() },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Super Admin Header Card with Integrated Theme Switcher & Logout
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                OfflineBanner(
+                    isOffline = isOffline,
+                    errorMessage = syncError,
+                    onRetry = { viewModel.refreshData() }
+                )
+
+                // Super Admin Header Card with Integrated Theme Switcher & Logout
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AdminPanelSettings,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Administrator Aplikasi - ${currentAdmin?.name ?: "Ibu Ratna"}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Portal RBAC & Master Data Bandung Raya",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onToggleTheme) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(
-                                imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = "Toggle Theme",
-                                tint = MaterialTheme.colorScheme.primary
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(36.dp)
                             )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Administrator Aplikasi - ${currentAdmin?.name ?: "Super Admin"}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Portal RBAC & Master Data Bandung Raya",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
                         }
 
-                        IconButton(onClick = onLogoutClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "Keluar",
-                                tint = MaterialTheme.colorScheme.error
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onToggleTheme) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                    contentDescription = "Toggle Theme",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            IconButton(onClick = onLogoutClick) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = "Keluar",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-            when (selectedTab) {
-                0 -> SuperAdminUsersTab(
-                    users = allUsers,
-                    onUserRoleChange = { user -> selectedUserForRoleChange = user }
-                )
-                1 -> SuperAdminRwTab(
-                    rwUnits = rwUnits,
-                    onAddRwClick = { showAddRwDialog = true }
-                )
-                2 -> SuperAdminAuditLogsTab(
-                    auditLogs = auditLogs,
-                    onClearLogs = {
-                        viewModel.clearAuditLogs {
-                            scope.launch { snackbarHostState.showSnackbar("Log audit berhasil dibersihkan!") }
-                        }
-                    },
-                    onBackupDbClick = {
-                        scope.launch { snackbarHostState.showSnackbar("Backup Database PostgreSQL berhasil dibuat & dienkripsi!") }
-                    }
-                )
+                when (selectedTab) {
+                    0 -> SuperAdminUsersTab(
+                        users = allUsers,
+                        onUserRoleChange = { user -> selectedUserForRoleChange = user }
+                    )
+                    1 -> SuperAdminRwTab(
+                        rwUnits = rwUnits,
+                        users = allUsers,
+                        onAddRwClick = { showAddRwDialog = true }
+                    )
+                    2 -> SuperAdminAuditLogsTab(
+                        auditLogs = auditLogs,
+                        onRefreshLogs = { viewModel.refreshData() }
+                    )
+                }
             }
         }
     }
@@ -256,11 +274,13 @@ fun SuperAdminScreen(
             onSubmit = { newRole ->
                 viewModel.updateUserRole(
                     userId = selectedUserForRoleChange!!.id,
-                    userName = selectedUserForRoleChange!!.name,
                     newRole = newRole,
                     onSuccess = {
                         selectedUserForRoleChange = null
                         scope.launch { snackbarHostState.showSnackbar("Otorisasi role berhasil diperbarui ke ${newRole.name}!") }
+                    },
+                    onError = { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
                     }
                 )
             }
@@ -270,8 +290,9 @@ fun SuperAdminScreen(
     if (showAddRwDialog) {
         AddRwUnitDialog(
             onDismiss = { showAddRwDialog = false },
-            onSubmit = { rwName, kelurahan, kecamatan, city, assignedCourier ->
+            onSubmit = { code, rwName, kelurahan, kecamatan, city, assignedCourier ->
                 viewModel.addRwUnit(
+                    code = code,
                     rwName = rwName,
                     kelurahan = kelurahan,
                     kecamatan = kecamatan,
@@ -280,6 +301,9 @@ fun SuperAdminScreen(
                     onSuccess = {
                         showAddRwDialog = false
                         scope.launch { snackbarHostState.showSnackbar("Unit RW Master baru berhasil diaktifkan!") }
+                    },
+                    onError = { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
                     }
                 )
             }
@@ -384,7 +408,7 @@ private fun SuperAdminUsersTab(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(text = "Email: ${user.email} | HP: ${user.phone}", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Unit RW: ${user.rwUnitId} | Saldo: Rp ${user.balance.toInt()}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    Text(text = "Unit RW: ${user.rwUnitName.ifBlank { user.rwUnitId }} | Saldo: Rp ${user.balance.toInt()}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -406,6 +430,7 @@ private fun SuperAdminUsersTab(
 @Composable
 private fun SuperAdminRwTab(
     rwUnits: List<RwUnit>,
+    users: List<User>,
     onAddRwClick: () -> Unit
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -444,6 +469,7 @@ private fun SuperAdminRwTab(
         }
 
         items(rwUnits) { rw ->
+            val residentCount = users.count { it.rwUnitId == rw.id && it.role == UserRole.WARGA }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -458,7 +484,7 @@ private fun SuperAdminRwTab(
                     ) {
                         Text(text = rw.rwName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(text = "${rw.activeResidents} Warga Aktif", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(text = "$residentCount Warga Aktif", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -475,13 +501,11 @@ private fun SuperAdminRwTab(
 @Composable
 private fun SuperAdminAuditLogsTab(
     auditLogs: List<AuditLog>,
-    onClearLogs: () -> Unit,
-    onBackupDbClick: () -> Unit
+    onRefreshLogs: () -> Unit
 ) {
     val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm:ss", Locale.forLanguageTag("id-ID")) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Status Server PostgreSQL, Trigger & RLS
         item {
             Text(
                 text = "Status Server & Database Health",
@@ -491,31 +515,18 @@ private fun SuperAdminAuditLogsTab(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("PostgreSQL Online (99.9% Uptime)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Text("Trigger SQL: trg_on_pickup_completed (Aktif)", style = MaterialTheme.typography.bodySmall)
-                        Text("Row Level Security (RLS): Terlindungi", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Supabase PostgreSQL (Single Source of Truth)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                }
-
-                Button(
-                    onClick = onBackupDbClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Trigger Backup Database", fontWeight = FontWeight.Bold)
+                    Text("Trigger SQL: trg_on_pickup_completed & handle_new_user", style = MaterialTheme.typography.bodySmall)
+                    Text("Row Level Security & Append-Only Audit Log: Aktif", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -527,18 +538,18 @@ private fun SuperAdminAuditLogsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Audit Trail Logs System",
+                    text = "Audit Trail Logs System (Append-Only)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
 
                 OutlinedButton(
-                    onClick = onClearLogs,
+                    onClick = onRefreshLogs,
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Bersihkan")
+                    Text("Muat Ulang")
                 }
             }
         }

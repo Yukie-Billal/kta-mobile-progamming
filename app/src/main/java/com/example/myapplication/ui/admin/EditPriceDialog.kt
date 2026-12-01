@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Factory
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,9 +39,10 @@ import com.example.myapplication.data.model.WasteItem
 fun EditPriceDialog(
     wasteItem: WasteItem,
     onDismiss: () -> Unit,
-    onSubmit: (newPrice: Double) -> Unit
+    onSubmit: (newPrice: Double, newFactoryPrice: Double) -> Unit
 ) {
     var priceStr by remember { mutableStateOf(wasteItem.pricePerKg.toInt().toString()) }
+    var factoryPriceStr by remember { mutableStateOf(wasteItem.factoryPricePerKg.toInt().toString()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -78,10 +80,31 @@ fun EditPriceDialog(
 
                 OutlinedTextField(
                     value = priceStr,
-                    onValueChange = { priceStr = it },
-                    label = { Text("Harga Baru per ${wasteItem.unit} (Rp)") },
+                    onValueChange = {
+                        priceStr = it
+                        errorMessage = null
+                    },
+                    label = { Text("Harga Warga per ${wasteItem.unit} (Rp)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = factoryPriceStr,
+                    onValueChange = {
+                        factoryPriceStr = it
+                        errorMessage = null
+                    },
+                    label = { Text("Harga Pabrik per ${wasteItem.unit} (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    leadingIcon = { Icon(Icons.Default.Factory, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -103,10 +126,11 @@ fun EditPriceDialog(
                 Button(
                     onClick = {
                         val price = priceStr.toDoubleOrNull()
-                        if (price == null || price <= 0) {
-                            errorMessage = "Masukkan nominal harga per ${wasteItem.unit} yang valid"
+                        val factoryPrice = factoryPriceStr.toDoubleOrNull()
+                        if (price == null || price < 0 || factoryPrice == null || factoryPrice < 0) {
+                            errorMessage = "Masukkan nominal harga warga & pabrik yang valid (>= 0)"
                         } else {
-                            onSubmit(price)
+                            onSubmit(price, factoryPrice)
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

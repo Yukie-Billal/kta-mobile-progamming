@@ -1,6 +1,5 @@
 package com.example.myapplication.ui.warga
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,23 +42,53 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.myapplication.data.model.User
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+private data class PickupSlotOption(
+    val label: String,
+    val dayOffset: Int,
+    val hourOfDay: Int
+)
+
+private fun buildIsoScheduledAt(dayOffset: Int, hourOfDay: Int): String {
+    val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta")).apply {
+        add(Calendar.DAY_OF_YEAR, dayOffset)
+        set(Calendar.HOUR_OF_DAY, hourOfDay)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    return fmt.format(cal.time)
+}
 
 @Composable
 fun PickupRequestDialog(
     currentUser: User?,
     onDismiss: () -> Unit,
-    onSubmit: (wasteSummary: String, estimatedWeightKg: Double, scheduledDate: String, notes: String?) -> Unit
+    onSubmit: (wasteSummary: String, estimatedWeightKg: Double, scheduledAtIso: String, timeSlot: String, notes: String?) -> Unit
 ) {
+    val slotOptions = remember {
+        listOf(
+            PickupSlotOption("Hari ini, 14:00 - 16:00 WIB", 0, 14),
+            PickupSlotOption("Besok, 08:00 - 10:00 WIB", 1, 8),
+            PickupSlotOption("Besok, 14:00 - 16:00 WIB", 1, 14),
+            PickupSlotOption("Lusa, 09:00 - 11:00 WIB", 2, 9)
+        )
+    }
+
     var wasteSummary by remember { mutableStateOf("") }
     var estimatedWeightStr by remember { mutableStateOf("") }
-    var selectedSlot by remember { mutableStateOf("Hari ini, 14:00 WIB") }
+    var selectedSlot by remember { mutableStateOf(slotOptions.first()) }
     var notes by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val dateSlots = listOf("Hari ini, 14:00 WIB", "Besok, 09:00 WIB", "Besok, 14:00 WIB", "Lusa, 10:00 WIB")
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -99,7 +127,6 @@ fun PickupRequestDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // User Location Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -119,13 +146,13 @@ fun PickupRequestDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Alamat Penjemputan (${currentUser?.rwUnitId ?: "RW Unit"})",
+                                text = "Alamat Penjemputan (${currentUser?.rwUnitName?.ifBlank { currentUser.rwUnitId } ?: "-"})",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = currentUser?.address ?: "Jl. Sukajadi No. 123, Bandung",
+                                text = currentUser?.address ?: "-",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )
@@ -135,10 +162,12 @@ fun PickupRequestDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Waste Summary Input
                 OutlinedTextField(
                     value = wasteSummary,
-                    onValueChange = { wasteSummary = it },
+                    onValueChange = {
+                        wasteSummary = it
+                        errorMessage = null
+                    },
                     label = { Text("Rincian Jenis Sampah") },
                     placeholder = { Text("Contoh: PET (4kg), Kardus (6kg)") },
                     leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
@@ -151,13 +180,15 @@ fun PickupRequestDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Estimated Weight Input
                 OutlinedTextField(
                     value = estimatedWeightStr,
-                    onValueChange = { estimatedWeightStr = it },
+                    onValueChange = {
+                        estimatedWeightStr = it
+                        errorMessage = null
+                    },
                     label = { Text("Estimasi Total Berat (Kg)") },
                     placeholder = { Text("Contoh: 8.0") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -168,7 +199,6 @@ fun PickupRequestDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Scheduled Date Radio Options
                 Text(
                     text = "Jadwal Waktu Penjemputan",
                     style = MaterialTheme.typography.labelMedium,
@@ -177,7 +207,7 @@ fun PickupRequestDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                dateSlots.forEach { slot ->
+                slotOptions.forEach { slot ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -196,7 +226,7 @@ fun PickupRequestDialog(
                             modifier = Modifier.padding(start = 4.dp, end = 8.dp)
                         )
                         Text(
-                            text = slot,
+                            text = slot.label,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (slot == selectedSlot) FontWeight.Bold else FontWeight.Normal
                         )
@@ -205,7 +235,6 @@ fun PickupRequestDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Notes Input
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -232,13 +261,14 @@ fun PickupRequestDialog(
 
                 Button(
                     onClick = {
-                        val weight = estimatedWeightStr.toDoubleOrNull()
+                        val weight = estimatedWeightStr.replace(",", ".").toDoubleOrNull()
                         if (wasteSummary.isBlank()) {
                             errorMessage = "Silakan isi rincian sampah"
                         } else if (weight == null || weight <= 0) {
                             errorMessage = "Masukkan estimasi berat sampah yang valid"
                         } else {
-                            onSubmit(wasteSummary, weight, selectedSlot, notes.ifBlank { null })
+                            val scheduledAtIso = buildIsoScheduledAt(selectedSlot.dayOffset, selectedSlot.hourOfDay)
+                            onSubmit(wasteSummary.trim(), weight, scheduledAtIso, selectedSlot.label, notes.ifBlank { null })
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

@@ -3,7 +3,6 @@ package com.example.myapplication
 import com.example.myapplication.data.model.MutationStatus
 import com.example.myapplication.data.model.MutationType
 import com.example.myapplication.data.remote.AuthRequestDto
-import com.example.myapplication.data.remote.SUPABASE_ANON_KEY
 import com.example.myapplication.data.remote.SupabaseClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -53,6 +52,5 @@ class AuthSecurityUnitTest {
         assertEquals("Disetujui", MutationStatus.APPROVED.label)
         assertEquals("Ditolak", MutationStatus.REJECTED.label)
         assertEquals("Selesai", MutationStatus.COMPLETED.label)
-        assertEquals("sb_publishable_9w6oRfR7i5W_yVJFJRTsdQ_fPRCOlg8", SUPABASE_ANON_KEY)
     }
 }

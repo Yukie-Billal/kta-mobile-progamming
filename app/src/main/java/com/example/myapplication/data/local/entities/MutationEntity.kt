@@ -16,7 +16,8 @@ data class MutationEntity(
     val timestamp: Long,
     val status: MutationStatus,
     val description: String,
-    val rwUnitId: String
+    val rwUnitId: String,
+    val withdrawalId: String? = null
 )
 
 fun MutationEntity.toDomainModel() = Mutation(
@@ -28,7 +29,8 @@ fun MutationEntity.toDomainModel() = Mutation(
     timestamp = timestamp,
     status = status,
     description = description,
-    rwUnitId = rwUnitId
+    rwUnitId = rwUnitId,
+    withdrawalId = withdrawalId
 )
 
 fun Mutation.toEntity() = MutationEntity(
@@ -40,5 +42,6 @@ fun Mutation.toEntity() = MutationEntity(
     timestamp = timestamp,
     status = status,
     description = description,
-    rwUnitId = rwUnitId
+    rwUnitId = rwUnitId,
+    withdrawalId = withdrawalId
 )

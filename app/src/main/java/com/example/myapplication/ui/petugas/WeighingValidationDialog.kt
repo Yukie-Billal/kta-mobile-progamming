@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,29 +42,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.myapplication.data.model.PickupRequest
+import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.data.remote.CompletePickupItemParam
 
 @Composable
 fun WeighingValidationDialog(
     pickupRequest: PickupRequest,
+    wasteCatalog: List<WasteItem>,
     onDismiss: () -> Unit,
-    onConfirmValidation: (actualWeightKg: Double, totalEarnings: Double, primaryCategoryName: String) -> Unit
+    onConfirmValidation: (items: List<CompletePickupItemParam>) -> Unit
 ) {
-    var petWeightStr by remember { mutableStateOf("4.0") }
-    var kardusWeightStr by remember { mutableStateOf("6.0") }
-    var alumWeightStr by remember { mutableStateOf("0.0") }
+    val activeCatalog = remember(wasteCatalog) { wasteCatalog.filter { it.isAccepting } }
+    val weightInputs = remember(activeCatalog) { mutableStateMapOf<String, String>() }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Waste Price Catalog rates
-    val pricePet = 4500.0
-    val priceKardus = 2500.0
-    val priceAlum = 14000.0
-
-    val weightPet = petWeightStr.toDoubleOrNull() ?: 0.0
-    val weightKardus = kardusWeightStr.toDoubleOrNull() ?: 0.0
-    val weightAlum = alumWeightStr.toDoubleOrNull() ?: 0.0
-
-    val totalWeightKg = weightPet + weightKardus + weightAlum
-    val totalEarnings = (weightPet * pricePet) + (weightKardus * priceKardus) + (weightAlum * priceAlum)
+    val totalWeightKg = activeCatalog.sumOf { item ->
+        weightInputs[item.id]?.replace(",", ".")?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    }
+    val estimatedEarnings = activeCatalog.sumOf { item ->
+        val w = weightInputs[item.id]?.replace(",", ".")?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        w * item.pricePerKg
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -82,7 +81,7 @@ fun WeighingValidationDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Validasi Timbangan On-Site",
                             style = MaterialTheme.typography.titleLarge,
@@ -90,7 +89,7 @@ fun WeighingValidationDialog(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Input hasil penimbangan sampah di lokasi warga",
+                            text = "Input hasil penimbangan aktual per kategori dari server",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -102,7 +101,6 @@ fun WeighingValidationDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Resident Details Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -115,7 +113,7 @@ fun WeighingValidationDialog(
                             Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${pickupRequest.residentName} (${pickupRequest.residentPhone})",
+                                text = "${pickupRequest.residentName}${if (pickupRequest.residentPhone.isNotBlank()) " (${pickupRequest.residentPhone})" else ""}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -143,55 +141,37 @@ fun WeighingValidationDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // PET Weight Input
-                OutlinedTextField(
-                    value = petWeightStr,
-                    onValueChange = { petWeightStr = it },
-                    label = { Text("Botol PET Bening (Kg) - Rp 4.500/kg") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                if (activeCatalog.isEmpty()) {
+                    Text(
+                        text = "Katalog kategori sampah belum tersedia. Muat ulang data terlebih dahulu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
-                )
+                } else {
+                    activeCatalog.forEach { item ->
+                        OutlinedTextField(
+                            value = weightInputs[item.id].orEmpty(),
+                            onValueChange = { raw ->
+                                weightInputs[item.id] = raw
+                                errorMessage = null
+                            },
+                            label = { Text("${item.name} (${item.unit}) - Rp ${item.pricePerKg.toInt()}/${item.unit}") },
+                            placeholder = { Text("0.0") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Kardus Weight Input
-                OutlinedTextField(
-                    value = kardusWeightStr,
-                    onValueChange = { kardusWeightStr = it },
-                    label = { Text("Kardus & Karton (Kg) - Rp 2.500/kg") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Aluminium Weight Input
-                OutlinedTextField(
-                    value = alumWeightStr,
-                    onValueChange = { alumWeightStr = it },
-                    label = { Text("Kaleng Aluminium (Kg) - Rp 14.000/kg") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Calculation Result Card (Otomatis Hitung Rupiah)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -200,42 +180,40 @@ fun WeighingValidationDialog(
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Calculate, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Otomatis Kalkulasi Earnings",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                )
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Calculate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "$totalWeightKg kg",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                text = "Estimasi Hasil Timbangan",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = "Rp ${totalEarnings.toInt()}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
-                        Text(
-                            text = "Saldo akan otomatis ditambahkan ke akun Warga",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Total Berat Aktual:", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${String.format(java.util.Locale.US, "%.2f", totalWeightKg)} kg",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Perkiraan Kredit:", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "Rp ${estimatedEarnings.toInt()}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
 
@@ -248,25 +226,42 @@ fun WeighingValidationDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Button(
                     onClick = {
-                        if (totalWeightKg <= 0) {
-                            errorMessage = "Masukkan hasil timbangan sampah yang valid (> 0 kg)"
+                        val hasNegative = activeCatalog.any { item ->
+                            val parsed = weightInputs[item.id]?.replace(",", ".")?.toDoubleOrNull()
+                            parsed != null && parsed < 0.0
+                        }
+                        if (hasNegative) {
+                            errorMessage = "Berat tidak boleh bernilai negatif"
+                            return@Button
+                        }
+                        val items = activeCatalog.mapNotNull { item ->
+                            val w = weightInputs[item.id]?.replace(",", ".")?.toDoubleOrNull() ?: 0.0
+                            if (w > 0.0) {
+                                CompletePickupItemParam(
+                                    wasteCategoryId = item.id,
+                                    actualWeightKg = w,
+                                    estimatedWeightKg = w
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                        if (items.isEmpty()) {
+                            errorMessage = "Item timbangan kosong: isi minimal satu kategori (> 0 kg)"
                         } else {
-                            val primaryCat = if (weightPet >= weightKardus) "Plastik PET" else "Kardus & Karton"
-                            onConfirmValidation(totalWeightKg, totalEarnings, primaryCat)
+                            onConfirmValidation(items)
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text(
-                        text = "Selesaikan & Simpan Hasil Timbangan",
+                        text = "Validasi & Simpan ke Buku Kas",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(vertical = 4.dp)
                     )

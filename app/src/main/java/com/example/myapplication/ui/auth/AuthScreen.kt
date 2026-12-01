@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.ui.theme.BankSampahTheme
 
 @Composable
@@ -86,6 +88,8 @@ fun AuthScreen(
         address: String,
         onResult: (Boolean, String?) -> Unit
     ) -> Unit,
+    rwUnits: List<RwUnit> = emptyList(),
+    onRefreshRwUnits: () -> Unit = {},
     failedAttempts: Int = 0,
     lockoutRemainingSeconds: Long = 0L,
     isLoading: Boolean = false,
@@ -93,6 +97,10 @@ fun AuthScreen(
 ) {
     var isRegisterView by remember { mutableStateOf(false) }
     var loginInfoBanner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        onRefreshRwUnits()
+    }
 
     AnimatedContent(
         targetState = isRegisterView,
@@ -104,6 +112,8 @@ fun AuthScreen(
             RegisterView(
                 isDarkTheme = isDarkTheme,
                 isLoading = isLoading,
+                rwUnits = rwUnits,
+                onRefreshRwUnits = onRefreshRwUnits,
                 onToggleTheme = onToggleTheme,
                 onBackToLogin = { isRegisterView = false },
                 onRegisterSubmit = { name, email, phone, password, rwUnit, address, onError ->
@@ -523,6 +533,8 @@ private fun LoginView(
 private fun RegisterView(
     isDarkTheme: Boolean,
     isLoading: Boolean,
+    rwUnits: List<RwUnit>,
+    onRefreshRwUnits: () -> Unit,
     onToggleTheme: () -> Unit,
     onBackToLogin: () -> Unit,
     onRegisterSubmit: (
@@ -538,21 +550,18 @@ private fun RegisterView(
     var nameInput by remember { mutableStateOf("") }
     var emailInput by remember { mutableStateOf("") }
     var phoneInput by remember { mutableStateOf("") }
-    var selectedRwUnit by remember { mutableStateOf("") }
+    var selectedRwUnit by remember { mutableStateOf<RwUnit?>(null) }
     var addressInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val bandungRwList = listOf(
-        "Unit RW 05 - Desa Bojongsoang",
-        "Unit RW 08 - Kel. Baleendah",
-        "Unit RW 01 - Kel. Coblong",
-        "Unit RW 03 - Kel. Lengkong",
-        "Unit RW 08 - Kel. Cicendo",
-        "Unit RW 12 - Kel. Bojonagara"
-    )
+    LaunchedEffect(Unit) {
+        if (rwUnits.isEmpty()) {
+            onRefreshRwUnits()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -741,10 +750,10 @@ private fun RegisterView(
             Spacer(modifier = Modifier.height(6.dp))
             Box {
                 OutlinedTextField(
-                    value = selectedRwUnit,
+                    value = selectedRwUnit?.let { "${it.rwName} - Kel. ${it.kelurahan}" }.orEmpty(),
                     onValueChange = {},
                     readOnly = true,
-                    placeholder = { Text("Pilih Unit RW Binaan") },
+                    placeholder = { Text(if (rwUnits.isEmpty()) "Memuat daftar Unit RW..." else "Pilih Unit RW Binaan") },
                     trailingIcon = {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
@@ -762,22 +771,35 @@ private fun RegisterView(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clickable { dropdownExpanded = true }
+                        .clickable {
+                            if (rwUnits.isEmpty()) onRefreshRwUnits()
+                            dropdownExpanded = true
+                        }
                 )
 
                 DropdownMenu(
                     expanded = dropdownExpanded,
                     onDismissRequest = { dropdownExpanded = false }
                 ) {
-                    bandungRwList.forEach { rw ->
+                    if (rwUnits.isEmpty()) {
                         DropdownMenuItem(
-                            text = { Text(rw) },
+                            text = { Text("Belum ada data RW (ketuk untuk muat ulang)") },
                             onClick = {
-                                selectedRwUnit = rw
+                                onRefreshRwUnits()
                                 dropdownExpanded = false
-                                errorMessage = null
                             }
                         )
+                    } else {
+                        rwUnits.forEach { rw ->
+                            DropdownMenuItem(
+                                text = { Text("${rw.rwName} - Kel. ${rw.kelurahan}, ${rw.city}") },
+                                onClick = {
+                                    selectedRwUnit = rw
+                                    dropdownExpanded = false
+                                    errorMessage = null
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -888,7 +910,7 @@ private fun RegisterView(
                         phoneInput.isBlank() -> {
                             errorMessage = "Nomor WhatsApp aktif tidak boleh kosong!"
                         }
-                        selectedRwUnit.isBlank() -> {
+                        selectedRwUnit == null -> {
                             errorMessage = "Silakan pilih Unit RW binaan!"
                         }
                         addressInput.isBlank() -> {
@@ -903,7 +925,7 @@ private fun RegisterView(
                                 emailInput.trim(),
                                 phoneInput.trim(),
                                 passwordInput,
-                                selectedRwUnit,
+                                selectedRwUnit!!.id,
                                 addressInput.trim()
                             ) { err ->
                                 errorMessage = err

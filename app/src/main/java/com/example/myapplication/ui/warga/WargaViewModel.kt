@@ -9,9 +9,9 @@ import com.example.myapplication.data.model.Mutation
 import com.example.myapplication.data.model.MutationStatus
 import com.example.myapplication.data.model.MutationType
 import com.example.myapplication.data.model.PickupRequest
-import com.example.myapplication.data.model.PickupStatus
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.data.remote.SupabaseErrorParser
 import com.example.myapplication.data.repository.MutationRepository
 import com.example.myapplication.data.repository.PickupRepository
 import com.example.myapplication.data.repository.UserRepository
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WargaViewModel(application: Application) : AndroidViewModel(application) {
@@ -60,34 +59,69 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedCategory = MutableStateFlow("Semua")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _isOffline = MutableStateFlow(false)
+    val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
+
+    private val _syncError = MutableStateFlow<String?>(null)
+    val syncError: StateFlow<String?> = _syncError.asStateFlow()
+
     fun setSelectedCategory(category: String) {
         _selectedCategory.value = category
+    }
+
+    fun refreshData() {
+        val user = authManager.currentUser.value ?: return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            _syncError.value = null
+            val results = listOf(
+                userRepository.syncCurrentUserProfile(user.id, user.email),
+                wasteRepository.syncWithSupabase(),
+                pickupRepository.syncWithSupabase(wargaIdFilter = user.id),
+                mutationRepository.syncWithSupabase(wargaIdFilter = user.id)
+            )
+            val firstFailure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+            if (firstFailure != null) {
+                _isOffline.value = SupabaseErrorParser.isNetworkError(firstFailure)
+                _syncError.value = SupabaseErrorParser.parseErrorMessage(firstFailure)
+            } else {
+                _isOffline.value = false
+                _syncError.value = null
+            }
+            _isRefreshing.value = false
+        }
     }
 
     fun submitPickupRequest(
         wasteSummary: String,
         estimatedWeightKg: Double,
-        scheduledDate: String,
+        scheduledAtIso: String,
+        timeSlot: String,
         notes: String?,
-        onSuccess: () -> Unit
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
     ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
-            val request = PickupRequest(
-                id = UUID.randomUUID().toString(),
-                residentId = user.id,
-                residentName = user.name,
-                residentPhone = user.phone,
-                address = user.address,
-                rwUnitId = user.rwUnitId,
-                wasteTypeSummary = wasteSummary,
+            val result = pickupRepository.createPickupRequest(
+                wargaId = user.id,
+                pickupAddress = user.address,
+                wasteSummary = wasteSummary,
                 estimatedWeightKg = estimatedWeightKg,
-                scheduledDate = scheduledDate,
-                notes = notes,
-                status = PickupStatus.PENDING
+                scheduledAtIso = scheduledAtIso,
+                timeSlot = timeSlot,
+                notes = notes
             )
-            pickupRepository.insertPickupRequest(request)
-            onSuccess()
+            result.onSuccess {
+                _isOffline.value = false
+                onSuccess()
+            }.onFailure { err ->
+                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengirim permintaan penjemputan."))
+            }
         }
     }
 
@@ -113,19 +147,18 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            val mutation = Mutation(
-                id = UUID.randomUUID().toString(),
-                userId = user.id,
-                userName = user.name,
-                type = MutationType.TARIK_SALDO,
+            val result = mutationRepository.requestWithdrawal(
                 amount = amount,
-                timestamp = System.currentTimeMillis(),
-                status = MutationStatus.PENDING,
-                description = "Penarikan Saldo ($accountDetails)",
-                rwUnitId = user.rwUnitId
+                destination = accountDetails,
+                wargaId = user.id
             )
-            mutationRepository.insertMutation(mutation)
-            onSuccess()
+            result.onSuccess {
+                _isOffline.value = false
+                onSuccess()
+            }.onFailure { err ->
+                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengajukan penarikan saldo."))
+            }
         }
     }
 }

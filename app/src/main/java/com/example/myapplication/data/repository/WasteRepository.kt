@@ -1,64 +1,81 @@
 package com.example.myapplication.data.repository
 
-import com.example.myapplication.data.local.DatabaseInitializer
 import com.example.myapplication.data.local.dao.WasteDao
 import com.example.myapplication.data.local.entities.toDomainModel
 import com.example.myapplication.data.local.entities.toEntity
 import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.data.remote.AdjustWasteStockRpcRequest
+import com.example.myapplication.data.remote.RemoteMappers.toDomain
+import com.example.myapplication.data.remote.ShipToFactoryRpcRequest
+import com.example.myapplication.data.remote.SupabaseApiService
 import com.example.myapplication.data.remote.SupabaseClient
+import com.example.myapplication.data.remote.UpdateWastePriceRpcRequest
+import com.example.myapplication.data.remote.ensureSuccess
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class WasteRepository(private val wasteDao: WasteDao) {
+class WasteRepository(
+    private val wasteDao: WasteDao,
+    private val api: SupabaseApiService = SupabaseClient.apiService
+) {
 
     fun getAllWasteItems(): Flow<List<WasteItem>> =
         wasteDao.getAllWasteItems().map { entities -> entities.map { it.toDomainModel() } }
 
-    suspend fun syncWithSupabase() {
-        try {
-            val remoteCategories = SupabaseClient.apiService.getWasteCategories()
-            if (remoteCategories.isNotEmpty()) {
-                val domainItems = remoteCategories.map { dto ->
-                    WasteItem(
-                        id = dto.id ?: dto.code,
-                        name = dto.name,
-                        category = dto.categoryGroup,
-                        pricePerKg = dto.pricePerKg,
-                        unit = dto.unit,
-                        description = "Kategori: ${dto.categoryGroup} (${dto.code})"
-                    )
-                }
-                wasteDao.insertWasteItems(domainItems.map { it.toEntity() })
-            } else {
-                wasteDao.insertWasteItems(DatabaseInitializer.seedWasteItems)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            wasteDao.insertWasteItems(DatabaseInitializer.seedWasteItems)
-        }
+    suspend fun syncWithSupabase(): Result<List<WasteItem>> = runCatching {
+        val remoteCategories = api.getWasteCategories()
+        val domainItems = remoteCategories.map { it.toDomain() }
+        wasteDao.replaceAll(domainItems.map { it.toEntity() })
+        domainItems
     }
 
-    suspend fun insertWasteItem(item: WasteItem) {
-        wasteDao.insertWasteItem(item.toEntity())
-    }
-
-    suspend fun updateWasteItem(item: WasteItem) {
-        wasteDao.updateWasteItem(item.toEntity())
-    }
-
-    suspend fun updatePrice(itemId: String, newPrice: Double) {
-        wasteDao.updatePrice(itemId, newPrice)
-        try {
-            SupabaseClient.apiService.updateWasteCategory(
-                idQuery = "eq.$itemId",
-                category = mapOf("price_per_kg" to newPrice)
+    suspend fun updateWastePrice(
+        categoryId: String,
+        newPrice: Double,
+        newFactoryPrice: Double
+    ): Result<Unit> = runCatching {
+        api.updateWastePriceRpc(
+            UpdateWastePriceRpcRequest(
+                categoryId = categoryId,
+                price = newPrice,
+                factoryPrice = newFactoryPrice
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        ).ensureSuccess()
+        syncWithSupabase().getOrThrow()
     }
 
-    suspend fun deleteWasteItem(id: String) {
-        wasteDao.deleteWasteItem(id)
+    suspend fun adjustWasteStock(
+        categoryId: String,
+        newStockKg: Double,
+        maxCapacityKg: Double,
+        notes: String? = null
+    ): Result<Unit> = runCatching {
+        api.adjustWasteStockRpc(
+            AdjustWasteStockRpcRequest(
+                categoryId = categoryId,
+                newStockKg = newStockKg,
+                maxCapacityKg = maxCapacityKg,
+                notes = notes
+            )
+        ).ensureSuccess()
+        syncWithSupabase().getOrThrow()
+    }
+
+    suspend fun shipToFactory(
+        categoryId: String,
+        weightKg: Double,
+        destination: String,
+        notes: String? = null
+    ): Result<String> = runCatching {
+        val shipmentId = api.shipToFactoryRpc(
+            ShipToFactoryRpcRequest(
+                categoryId = categoryId,
+                weightKg = weightKg,
+                destination = destination,
+                notes = notes
+            )
+        )
+        syncWithSupabase().getOrThrow()
+        shipmentId
     }
 }

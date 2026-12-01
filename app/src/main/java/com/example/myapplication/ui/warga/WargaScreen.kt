@@ -60,7 +60,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,8 +86,8 @@ import com.example.myapplication.data.model.MutationType
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.model.PickupStatus
 import com.example.myapplication.data.model.User
-import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.ui.components.OfflineBanner
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
@@ -106,6 +109,7 @@ private fun formatMutationDate(timestamp: Long): String {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WargaScreen(
     viewModel: WargaViewModel,
@@ -119,6 +123,9 @@ fun WargaScreen(
     val myPickups by viewModel.myPickups.collectAsState()
     val myMutations by viewModel.myMutations.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isOffline by viewModel.isOffline.collectAsState()
+    val syncError by viewModel.syncError.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showPickupDialog by remember { mutableStateOf(false) }
@@ -126,6 +133,12 @@ fun WargaScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(currentUser?.id) {
+        if (currentUser != null) {
+            viewModel.refreshData()
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -209,35 +222,48 @@ fun WargaScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshData() },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            when (selectedTab) {
-                0 -> WargaHomeTab(
-                    user = currentUser,
-                    pickups = myPickups,
-                    wasteCatalog = wasteCatalog,
-                    isDarkTheme = isDarkTheme,
-                    onToggleTheme = onToggleTheme,
-                    onLogoutClick = onLogoutClick,
-                    onSeeCatalogClick = { selectedTab = 1 }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                OfflineBanner(
+                    isOffline = isOffline,
+                    errorMessage = syncError,
+                    onRetry = { viewModel.refreshData() }
                 )
-                1 -> WargaCatalogTab(
-                    catalog = wasteCatalog,
-                    selectedCategory = selectedCategory,
-                    onCategorySelect = { viewModel.setSelectedCategory(it) }
-                )
-                2 -> WargaPickupsTab(
-                    pickups = myPickups,
-                    onAjukanClick = { showPickupDialog = true }
-                )
-                3 -> WargaMutationsTab(
-                    mutations = myMutations,
-                    onTarikSaldoClick = { showWithdrawalDialog = true }
-                )
+
+                when (selectedTab) {
+                    0 -> WargaHomeTab(
+                        user = currentUser,
+                        pickups = myPickups,
+                        wasteCatalog = wasteCatalog,
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = onToggleTheme,
+                        onLogoutClick = onLogoutClick,
+                        onSeeCatalogClick = { selectedTab = 1 }
+                    )
+                    1 -> WargaCatalogTab(
+                        catalog = wasteCatalog,
+                        selectedCategory = selectedCategory,
+                        onCategorySelect = { viewModel.setSelectedCategory(it) }
+                    )
+                    2 -> WargaPickupsTab(
+                        pickups = myPickups,
+                        onAjukanClick = { showPickupDialog = true }
+                    )
+                    3 -> WargaMutationsTab(
+                        mutations = myMutations,
+                        onTarikSaldoClick = { showWithdrawalDialog = true }
+                    )
+                }
             }
         }
     }
@@ -246,16 +272,22 @@ fun WargaScreen(
         PickupRequestDialog(
             currentUser = currentUser,
             onDismiss = { showPickupDialog = false },
-            onSubmit = { wasteSummary, estimatedWeightKg, scheduledDate, notes ->
+            onSubmit = { wasteSummary, estimatedWeightKg, scheduledAtIso, timeSlot, notes ->
                 viewModel.submitPickupRequest(
                     wasteSummary = wasteSummary,
                     estimatedWeightKg = estimatedWeightKg,
-                    scheduledDate = scheduledDate,
+                    scheduledAtIso = scheduledAtIso,
+                    timeSlot = timeSlot,
                     notes = notes,
                     onSuccess = {
                         showPickupDialog = false
                         scope.launch {
                             snackbarHostState.showSnackbar("Permintaan penjemputan berhasil dikirim!")
+                        }
+                    },
+                    onError = { err ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(err)
                         }
                     }
                 )
@@ -319,7 +351,7 @@ private fun WargaHomeTab(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "ID $memberCode (${user?.rwUnitId ?: "-"})",
+                        text = "ID $memberCode (${user?.rwUnitName?.ifBlank { user.rwUnitId } ?: "-"})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
@@ -648,12 +680,12 @@ private fun WargaCatalogTab(
                             shape = RoundedCornerShape(10.dp)
                         )
 
-                        val weight = estimatorWeight.toDoubleOrNull() ?: 0.0
+                        val weight = estimatorWeight.replace(",", ".").toDoubleOrNull() ?: 0.0
                         val sampleItem = filteredCatalog.firstOrNull() ?: catalog.firstOrNull()
-                        val sampleEarnings = (sampleItem?.pricePerKg ?: 4500.0) * weight
+                        val sampleEarnings = (sampleItem?.pricePerKg ?: 0.0) * weight
 
                         Column {
-                            Text(text = "Estimasi untuk ${sampleItem?.name ?: "Plastik PET"}:", style = MaterialTheme.typography.labelSmall)
+                            Text(text = "Estimasi untuk ${sampleItem?.name ?: "Pilih kategori"}:", style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = formatRupiah(sampleEarnings),
                                 style = MaterialTheme.typography.titleLarge,
@@ -941,7 +973,7 @@ fun PickupRequestCard(request: PickupRequest) {
             }
 
             Text(
-                text = "Jadwal: ${request.scheduledDate}",
+                text = "Jadwal: ${request.timeSlot}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -4,19 +4,24 @@ import com.example.myapplication.data.local.dao.AuditLogDao
 import com.example.myapplication.data.local.entities.toDomainModel
 import com.example.myapplication.data.local.entities.toEntity
 import com.example.myapplication.data.model.AuditLog
+import com.example.myapplication.data.remote.RemoteMappers.toDomain
+import com.example.myapplication.data.remote.SupabaseApiService
+import com.example.myapplication.data.remote.SupabaseClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class AuditRepository(private val auditLogDao: AuditLogDao) {
+class AuditRepository(
+    private val auditLogDao: AuditLogDao,
+    private val api: SupabaseApiService = SupabaseClient.apiService
+) {
 
     fun getAllAuditLogs(): Flow<List<AuditLog>> =
         auditLogDao.getAllAuditLogs().map { entities -> entities.map { it.toDomainModel() } }
 
-    suspend fun insertAuditLog(log: AuditLog) {
-        auditLogDao.insertAuditLog(log.toEntity())
-    }
-
-    suspend fun clearAuditLogs() {
-        auditLogDao.clearAuditLogs()
+    suspend fun syncWithSupabase(): Result<List<AuditLog>> = runCatching {
+        val remoteLogs = api.getAuditLogs()
+        val domainLogs = remoteLogs.map { it.toDomain() }
+        auditLogDao.replaceAll(domainLogs.map { it.toEntity() })
+        domainLogs
     }
 }

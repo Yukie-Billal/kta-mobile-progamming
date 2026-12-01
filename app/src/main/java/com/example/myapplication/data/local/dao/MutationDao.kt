@@ -4,7 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
+import androidx.room.Transaction
 import com.example.myapplication.data.local.entities.MutationEntity
 import com.example.myapplication.data.model.MutationStatus
 import kotlinx.coroutines.flow.Flow
@@ -21,14 +21,16 @@ interface MutationDao {
     fun getMutationsByStatus(status: MutationStatus): Flow<List<MutationEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMutation(mutation: MutationEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMutations(mutations: List<MutationEntity>)
 
-    @Update
-    suspend fun updateMutation(mutation: MutationEntity)
+    @Query("DELETE FROM mutations")
+    suspend fun clearAll()
 
-    @Query("UPDATE mutations SET status = :status WHERE id = :id")
-    suspend fun updateMutationStatus(id: String, status: MutationStatus)
+    @Transaction
+    suspend fun replaceAll(mutations: List<MutationEntity>) {
+        clearAll()
+        if (mutations.isNotEmpty()) {
+            insertMutations(mutations)
+        }
+    }
 }

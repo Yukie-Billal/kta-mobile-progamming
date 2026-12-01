@@ -33,11 +33,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.example.myapplication.data.model.InventoryItem
+import com.example.myapplication.data.model.WasteItem
 
 @Composable
 fun EditStockDialog(
-    item: InventoryItem,
+    item: WasteItem,
     onDismiss: () -> Unit,
     onSubmit: (stockKg: Double, maxCapacityKg: Double) -> Unit
 ) {
@@ -60,13 +60,13 @@ fun EditStockDialog(
                 ) {
                     Column {
                         Text(
-                            text = "Kelola Stok Gudang",
+                            text = "Penyesuaian Stok Gudang",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = item.categoryName,
+                            text = item.name,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -80,9 +80,12 @@ fun EditStockDialog(
 
                 OutlinedTextField(
                     value = stockStr,
-                    onValueChange = { stockStr = it },
+                    onValueChange = {
+                        stockStr = it
+                        errorMessage = null
+                    },
                     label = { Text("Stok Saat Ini (${item.unit})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -95,9 +98,12 @@ fun EditStockDialog(
 
                 OutlinedTextField(
                     value = capacityStr,
-                    onValueChange = { capacityStr = it },
+                    onValueChange = {
+                        capacityStr = it
+                        errorMessage = null
+                    },
                     label = { Text("Kapasitas Maksimum (${item.unit})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     leadingIcon = { Icon(Icons.Default.Inventory, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -119,10 +125,10 @@ fun EditStockDialog(
 
                 Button(
                     onClick = {
-                        val stock = stockStr.toDoubleOrNull()
-                        val cap = capacityStr.toDoubleOrNull()
-                        if (stock == null || stock < 0 || cap == null || cap <= 0) {
-                            errorMessage = "Masukkan angka stok & kapasitas yang valid"
+                        val stock = stockStr.replace(",", ".").toDoubleOrNull()
+                        val cap = capacityStr.replace(",", ".").toDoubleOrNull()
+                        if (stock == null || stock < 0 || cap == null || cap <= 0 || stock > cap) {
+                            errorMessage = "Masukkan stok (0..kapasitas) & kapasitas (> 0) yang valid"
                         } else {
                             onSubmit(stock, cap)
                         }

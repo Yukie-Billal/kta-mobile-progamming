@@ -52,7 +52,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,16 +71,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.myapplication.data.model.InventoryItem
 import com.example.myapplication.data.model.Mutation
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.model.PickupStatus
 import com.example.myapplication.data.model.User
-import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.ui.components.OfflineBanner
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminGudangScreen(
     viewModel: AdminGudangViewModel,
@@ -87,18 +90,27 @@ fun AdminGudangScreen(
     modifier: Modifier = Modifier
 ) {
     val currentAdmin by viewModel.currentAdmin.collectAsState()
-    val inventoryItems by viewModel.inventoryItems.collectAsState()
     val wasteItems by viewModel.wasteItems.collectAsState()
     val pendingWithdrawals by viewModel.pendingWithdrawals.collectAsState()
     val allPickups by viewModel.allPickups.collectAsState()
     val couriers by viewModel.couriers.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isOffline by viewModel.isOffline.collectAsState()
+    val syncError by viewModel.syncError.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedStockForEdit by remember { mutableStateOf<InventoryItem?>(null) }
+    var selectedStockForEdit by remember { mutableStateOf<WasteItem?>(null) }
     var selectedWasteForEdit by remember { mutableStateOf<WasteItem?>(null) }
+    var showShipToFactoryDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(currentAdmin?.id) {
+        if (currentAdmin != null) {
+            viewModel.refreshData()
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -172,111 +184,139 @@ fun AdminGudangScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshData() },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Admin Header Card with Integrated Theme Switcher & Logout
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                OfflineBanner(
+                    isOffline = isOffline,
+                    errorMessage = syncError,
+                    onRetry = { viewModel.refreshData() }
+                )
+
+                // Admin Header Card with Integrated Theme Switcher & Logout
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Storefront,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Admin Gudang (Operasional) - ${currentAdmin?.name ?: "Kang Jaka"}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Gudang Utama BSB Bandung Raya",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onToggleTheme) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(
-                                imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = "Toggle Theme",
-                                tint = MaterialTheme.colorScheme.primary
+                                imageVector = Icons.Default.Storefront,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(36.dp)
                             )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Admin Gudang - ${currentAdmin?.name ?: "Admin"}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Gudang Utama BSB Bandung Raya",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
                         }
 
-                        IconButton(onClick = onLogoutClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "Keluar",
-                                tint = MaterialTheme.colorScheme.error
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onToggleTheme) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                    contentDescription = "Toggle Theme",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            IconButton(onClick = onLogoutClick) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = "Keluar",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-            when (selectedTab) {
-                0 -> AdminInventoryTab(
-                    inventory = inventoryItems,
-                    onEditStock = { selectedStockForEdit = it },
-                    onFactorySaleClick = {
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Berhasil mengirim 300 kg PET ke Pabrik Daur Ulang!")
+                when (selectedTab) {
+                    0 -> AdminInventoryTab(
+                        wasteItems = wasteItems,
+                        onEditStock = { selectedStockForEdit = it },
+                        onFactorySaleClick = { showShipToFactoryDialog = true }
+                    )
+                    1 -> AdminPriceCatalogTab(
+                        wasteItems = wasteItems,
+                        onEditPrice = { selectedWasteForEdit = it }
+                    )
+                    2 -> AdminWithdrawalQueueTab(
+                        withdrawals = pendingWithdrawals,
+                        onApprove = { mutation ->
+                            viewModel.approveWithdrawal(
+                                mutation = mutation,
+                                onSuccess = {
+                                    scope.launch { snackbarHostState.showSnackbar("Penarikan disetujui & dicatat di Buku Kas Warga!") }
+                                },
+                                onError = { err ->
+                                    scope.launch { snackbarHostState.showSnackbar(err) }
+                                }
+                            )
+                        },
+                        onReject = { mutation ->
+                            viewModel.rejectWithdrawal(
+                                mutation = mutation,
+                                onSuccess = {
+                                    scope.launch { snackbarHostState.showSnackbar("Penarikan saldo ditolak!") }
+                                },
+                                onError = { err ->
+                                    scope.launch { snackbarHostState.showSnackbar(err) }
+                                }
+                            )
                         }
-                    }
-                )
-                1 -> AdminPriceCatalogTab(
-                    wasteItems = wasteItems,
-                    onEditPrice = { selectedWasteForEdit = it }
-                )
-                2 -> AdminWithdrawalQueueTab(
-                    withdrawals = pendingWithdrawals,
-                    onApprove = { mutation ->
-                        viewModel.approveWithdrawal(mutation) {
-                            scope.launch { snackbarHostState.showSnackbar("Penarikan disetujui & dicatat di Buku Kas Warga!") }
+                    )
+                    3 -> AdminCourierAssignmentTab(
+                        pickups = allPickups,
+                        couriers = couriers,
+                        onAssign = { pickupId, courier ->
+                            viewModel.assignCourier(
+                                pickupId = pickupId,
+                                courier = courier,
+                                onSuccess = {
+                                    scope.launch { snackbarHostState.showSnackbar("Kurir ${courier.name} berhasil ditugaskan!") }
+                                },
+                                onError = { err ->
+                                    scope.launch { snackbarHostState.showSnackbar(err) }
+                                }
+                            )
                         }
-                    },
-                    onReject = { mutation ->
-                        viewModel.rejectWithdrawal(mutation) {
-                            scope.launch { snackbarHostState.showSnackbar("Penarikan saldo ditolak!") }
-                        }
-                    }
-                )
-                3 -> AdminCourierAssignmentTab(
-                    pickups = allPickups,
-                    couriers = couriers,
-                    onAssign = { pickupId, courier ->
-                        viewModel.assignCourier(pickupId, courier) {
-                            scope.launch { snackbarHostState.showSnackbar("Kurir ${courier.name} berhasil ditugaskan!") }
-                        }
-                    }
-                )
+                    )
+                }
             }
         }
     }
@@ -286,14 +326,16 @@ fun AdminGudangScreen(
             item = selectedStockForEdit!!,
             onDismiss = { selectedStockForEdit = null },
             onSubmit = { stockKg, maxCapacityKg ->
-                viewModel.updateStock(
-                    id = selectedStockForEdit!!.id,
-                    categoryName = selectedStockForEdit!!.categoryName,
+                viewModel.adjustStock(
+                    categoryId = selectedStockForEdit!!.id,
                     stockKg = stockKg,
                     maxCapacityKg = maxCapacityKg,
                     onSuccess = {
                         selectedStockForEdit = null
                         scope.launch { snackbarHostState.showSnackbar("Kapasitas & stok berhasil diperbarui!") }
+                    },
+                    onError = { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
                     }
                 )
             }
@@ -304,14 +346,39 @@ fun AdminGudangScreen(
         EditPriceDialog(
             wasteItem = selectedWasteForEdit!!,
             onDismiss = { selectedWasteForEdit = null },
-            onSubmit = { newPrice ->
+            onSubmit = { newPrice, newFactoryPrice ->
                 viewModel.updatePrice(
-                    itemId = selectedWasteForEdit!!.id,
-                    itemName = selectedWasteForEdit!!.name,
+                    categoryId = selectedWasteForEdit!!.id,
                     newPrice = newPrice,
+                    newFactoryPrice = newFactoryPrice,
                     onSuccess = {
                         selectedWasteForEdit = null
                         scope.launch { snackbarHostState.showSnackbar("Harga sampah berhasil diperbarui!") }
+                    },
+                    onError = { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
+                    }
+                )
+            }
+        )
+    }
+
+    if (showShipToFactoryDialog) {
+        ShipToFactoryDialog(
+            wasteItems = wasteItems,
+            onDismiss = { showShipToFactoryDialog = false },
+            onSubmit = { categoryId, weightKg, destination, notes ->
+                viewModel.shipToFactory(
+                    categoryId = categoryId,
+                    weightKg = weightKg,
+                    destination = destination,
+                    notes = notes,
+                    onSuccess = {
+                        showShipToFactoryDialog = false
+                        scope.launch { snackbarHostState.showSnackbar("Pengiriman ke pabrik $destination berhasil dicatat!") }
+                    },
+                    onError = { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
                     }
                 )
             }
@@ -321,8 +388,8 @@ fun AdminGudangScreen(
 
 @Composable
 private fun AdminInventoryTab(
-    inventory: List<InventoryItem>,
-    onEditStock: (InventoryItem) -> Unit,
+    wasteItems: List<WasteItem>,
+    onEditStock: (WasteItem) -> Unit,
     onFactorySaleClick: () -> Unit
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -334,7 +401,7 @@ private fun AdminInventoryTab(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Monitoring persentase kapasitas stok gudang daur ulang",
+                text = "Stok real-time dari server & estimasi nilai jual pabrik",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -342,9 +409,10 @@ private fun AdminInventoryTab(
 
         // Overview Summary Cards
         item {
-            val totalStockKg = inventory.sumOf { it.currentStockKg }
-            val totalCapacityKg = inventory.sumOf { it.maxCapacityKg }.coerceAtLeast(1.0)
+            val totalStockKg = wasteItems.sumOf { it.currentStockKg }
+            val totalCapacityKg = wasteItems.sumOf { it.maxCapacityKg }.coerceAtLeast(1.0)
             val capacityPct = ((totalStockKg / totalCapacityKg) * 100).toInt()
+            val totalFactoryValue = wasteItems.sumOf { it.currentStockKg * it.factoryPricePerKg }.toLong()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -356,6 +424,7 @@ private fun AdminInventoryTab(
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text("Total Stok Terpilah", style = MaterialTheme.typography.labelSmall)
                         Text("${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", totalStockKg)} kg", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("Okupansi: $capacityPct%", style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
@@ -364,8 +433,8 @@ private fun AdminInventoryTab(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text("Okupansi Gudang", style = MaterialTheme.typography.labelSmall)
-                        Text("$capacityPct% Terisi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("Estimasi Nilai Pabrik", style = MaterialTheme.typography.labelSmall)
+                        Text("Rp ${java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("id-ID")).format(totalFactoryValue)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -381,12 +450,12 @@ private fun AdminInventoryTab(
             ) {
                 Icon(Icons.Default.Factory, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Kirim 300 kg PET ke Pabrik Daur Ulang", fontWeight = FontWeight.Bold)
+                Text("Kirim Stok ke Pabrik Daur Ulang", fontWeight = FontWeight.Bold)
             }
         }
 
-        items(inventory) { item ->
-            val ratio = (item.currentStockKg / item.maxCapacityKg).toFloat().coerceIn(0f, 1f)
+        items(wasteItems) { item ->
+            val ratio = if (item.maxCapacityKg > 0) (item.currentStockKg / item.maxCapacityKg).toFloat().coerceIn(0f, 1f) else 0f
             val isCapacityWarning = ratio >= 0.8f
 
             Card(
@@ -401,9 +470,9 @@ private fun AdminInventoryTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.categoryName,
+                                text = item.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -474,7 +543,7 @@ private fun AdminPriceCatalogTab(
         }
 
         items(wasteItems) { waste ->
-            val hargaPabrik = (waste.pricePerKg * 1.35).toInt()
+            val hargaPabrik = waste.factoryPricePerKg.toInt()
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -672,9 +741,9 @@ private fun AdminCourierAssignmentTab(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = "Warga: ${pickup.residentName} (${pickup.rwUnitId})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(text = "Warga: ${pickup.residentName} (${pickup.rwUnitName.ifBlank { pickup.rwUnitId }})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(text = "Ringkasan: ${pickup.wasteTypeSummary} (${pickup.estimatedWeightKg} kg)", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Waktu: ${pickup.scheduledDate}", style = MaterialTheme.typography.labelSmall)
+                    Text(text = "Waktu: ${pickup.timeSlot}", style = MaterialTheme.typography.labelSmall)
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -694,7 +763,7 @@ private fun AdminCourierAssignmentTab(
                         ) {
                             couriers.forEach { courier ->
                                 DropdownMenuItem(
-                                    text = { Text("${courier.name} (${courier.rwUnitId})") },
+                                    text = { Text("${courier.name} (${courier.rwUnitName.ifBlank { courier.rwUnitId }})") },
                                     onClick = {
                                         dropdownExpanded = false
                                         onAssign(pickup.id, courier)
