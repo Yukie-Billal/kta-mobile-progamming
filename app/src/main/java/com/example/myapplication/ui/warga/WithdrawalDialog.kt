@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.myapplication.data.model.User
+import com.example.myapplication.ui.components.ThousandsVisualTransformation
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -185,9 +186,10 @@ fun WithdrawalDialog(
                 // Nominal Input
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = { amountStr = it.filter(Char::isDigit) },
                     label = { Text("Nominal Penarikan (Rp)") },
-                    placeholder = { Text("Minimal 10000") },
+                    placeholder = { Text("Minimal 10.000") },
+                    visualTransformation = remember { ThousandsVisualTransformation() },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),

@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.auth.PhoneNormalizer
 import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.ui.theme.BankSampahTheme
 
@@ -993,6 +994,9 @@ private fun RegisterView(
                         phoneInput.isBlank() -> {
                             errorMessage = "Nomor WhatsApp aktif tidak boleh kosong!"
                         }
+                        PhoneNormalizer.normalize(phoneInput) == null -> {
+                            errorMessage = "Format nomor WhatsApp tidak valid (contoh: 081398765432)"
+                        }
                         selectedRwUnit == null -> {
                             errorMessage = "Silakan pilih Unit RW binaan!"
                         }
@@ -1006,7 +1010,7 @@ private fun RegisterView(
                             onRegisterSubmit(
                                 nameInput.trim(),
                                 emailInput.trim(),
-                                phoneInput.trim(),
+                                PhoneNormalizer.normalize(phoneInput)!!,
                                 passwordInput,
                                 selectedRwUnit!!.id,
                                 addressInput.trim()

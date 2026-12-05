@@ -30,18 +30,22 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -60,6 +64,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -85,9 +90,11 @@ import com.example.myapplication.data.model.MutationStatus
 import com.example.myapplication.data.model.MutationType
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.model.PickupStatus
+import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.WasteItem
 import com.example.myapplication.ui.components.OfflineBanner
+import com.example.myapplication.ui.components.ScheduleFormatter
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
@@ -120,6 +127,7 @@ fun WargaScreen(
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
     val wasteCatalog by viewModel.wasteCatalog.collectAsState()
+    val rwUnits by viewModel.rwUnits.collectAsState()
     val myPickups by viewModel.myPickups.collectAsState()
     val myMutations by viewModel.myMutations.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
@@ -128,9 +136,11 @@ fun WargaScreen(
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
+    val hasRwUnit = !currentUser?.rwUnitId.isNullOrBlank()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showPickupDialog by remember { mutableStateOf(false) }
     var showWithdrawalDialog by remember { mutableStateOf(false) }
+    var pendingCancelPickup by remember { mutableStateOf<PickupRequest?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -207,9 +217,17 @@ fun WargaScreen(
         floatingActionButton = {
             if (selectedTab == 0 || selectedTab == 2) {
                 FloatingActionButton(
-                    onClick = { showPickupDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+                    onClick = {
+                        if (hasRwUnit) {
+                            showPickupDialog = true
+                        } else {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Pilih Unit RW Anda terlebih dahulu sebelum mengajukan penjemputan.")
+                            }
+                        }
+                    },
+                    containerColor = if (hasRwUnit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (hasRwUnit) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -246,6 +264,19 @@ fun WargaScreen(
                         user = currentUser,
                         pickups = myPickups,
                         wasteCatalog = wasteCatalog,
+                        rwUnits = rwUnits,
+                        isSubmitting = isSubmitting,
+                        onSelectRwUnit = { rwId ->
+                            viewModel.selectRwUnit(
+                                rwUnitId = rwId,
+                                onSuccess = {
+                                    scope.launch { snackbarHostState.showSnackbar("Unit RW berhasil disimpan!") }
+                                },
+                                onError = { err ->
+                                    scope.launch { snackbarHostState.showSnackbar(err) }
+                                }
+                            )
+                        },
                         isDarkTheme = isDarkTheme,
                         onToggleTheme = onToggleTheme,
                         onLogoutClick = onLogoutClick,
@@ -258,7 +289,10 @@ fun WargaScreen(
                     )
                     2 -> WargaPickupsTab(
                         pickups = myPickups,
-                        onAjukanClick = { showPickupDialog = true }
+                        hasRwUnit = hasRwUnit,
+                        isSubmitting = isSubmitting,
+                        onAjukanClick = { showPickupDialog = true },
+                        onCancelClick = { pendingCancelPickup = it }
                     )
                     3 -> WargaMutationsTab(
                         mutations = myMutations,
@@ -321,6 +355,116 @@ fun WargaScreen(
             }
         )
     }
+    if (pendingCancelPickup != null) {
+        val target = pendingCancelPickup!!
+        AlertDialog(
+            onDismissRequest = { if (!isSubmitting) pendingCancelPickup = null },
+            title = { Text("Batalkan Penjemputan?") },
+            text = {
+                Text("Permintaan penjemputan (${target.wasteTypeSummary}) akan dibatalkan dan tidak dapat dipulihkan.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.cancelPickup(
+                            pickupId = target.id,
+                            onSuccess = {
+                                pendingCancelPickup = null
+                                scope.launch { snackbarHostState.showSnackbar("Penjemputan berhasil dibatalkan.") }
+                            },
+                            onError = { err ->
+                                pendingCancelPickup = null
+                                scope.launch { snackbarHostState.showSnackbar(err) }
+                            }
+                        )
+                    },
+                    enabled = !isSubmitting,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isSubmitting) "Membatalkan..." else "Ya, Batalkan")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingCancelPickup = null },
+                    enabled = !isSubmitting
+                ) {
+                    Text("Tutup")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SelectRwUnitCard(
+    rwUnits: List<RwUnit>,
+    isSubmitting: Boolean,
+    onSelectRwUnit: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var selectedRw by remember(rwUnits) { mutableStateOf<RwUnit?>(null) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Pilih Unit RW Anda",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Akun Anda belum terhubung ke Unit RW. Pilih RW agar petugas dapat melihat permintaan penjemputan Anda.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box {
+                OutlinedTextField(
+                    value = selectedRw?.let { "${it.rwName} - Kel. ${it.kelurahan}" }.orEmpty(),
+                    onValueChange = {},
+                    readOnly = true,
+                    placeholder = { Text(if (rwUnits.isEmpty()) "Daftar RW belum tersedia" else "Pilih Unit RW") },
+                    trailingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clickable(enabled = rwUnits.isNotEmpty() && !isSubmitting) { expanded = true }
+                )
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
+                ) {
+                    rwUnits.forEach { rw ->
+                        DropdownMenuItem(
+                            text = { Text("${rw.rwName} - Kel. ${rw.kelurahan}, ${rw.city}") },
+                            onClick = {
+                                selectedRw = rw
+                                expanded = false
+                            }
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { selectedRw?.let { onSelectRwUnit(it.id) } },
+                enabled = !isSubmitting && selectedRw != null,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(if (isSubmitting) "Menyimpan..." else "Simpan Unit RW", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }
 
 @Composable
@@ -328,6 +472,9 @@ private fun WargaHomeTab(
     user: User?,
     pickups: List<PickupRequest>,
     wasteCatalog: List<WasteItem>,
+    rwUnits: List<RwUnit>,
+    isSubmitting: Boolean,
+    onSelectRwUnit: (String) -> Unit,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit,
@@ -378,6 +525,17 @@ private fun WargaHomeTab(
                         )
                     }
                 }
+            }
+        }
+
+        // Prompt RW selection when warga has no rw_unit_id yet
+        if (user != null && user.rwUnitId.isBlank()) {
+            item {
+                SelectRwUnitCard(
+                    rwUnits = rwUnits,
+                    isSubmitting = isSubmitting,
+                    onSelectRwUnit = onSelectRwUnit
+                )
             }
         }
 
@@ -710,7 +868,10 @@ private fun WargaCatalogTab(
 @Composable
 private fun WargaPickupsTab(
     pickups: List<PickupRequest>,
-    onAjukanClick: () -> Unit
+    hasRwUnit: Boolean,
+    isSubmitting: Boolean,
+    onAjukanClick: () -> Unit,
+    onCancelClick: (PickupRequest) -> Unit
 ) {
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -737,6 +898,7 @@ private fun WargaPickupsTab(
 
                 Button(
                     onClick = onAjukanClick,
+                    enabled = hasRwUnit && !isSubmitting,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
@@ -770,7 +932,11 @@ private fun WargaPickupsTab(
         }
 
         items(pickups) { request ->
-            PickupRequestCard(request = request)
+            PickupRequestCard(
+                request = request,
+                isSubmitting = isSubmitting,
+                onCancelClick = { onCancelClick(request) }
+            )
         }
     }
 }
@@ -920,7 +1086,11 @@ fun WasteItemCard(waste: WasteItem) {
 }
 
 @Composable
-fun PickupRequestCard(request: PickupRequest) {
+fun PickupRequestCard(
+    request: PickupRequest,
+    isSubmitting: Boolean = false,
+    onCancelClick: (() -> Unit)? = null
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -976,7 +1146,7 @@ fun PickupRequestCard(request: PickupRequest) {
             }
 
             Text(
-                text = "Jadwal: ${request.timeSlot}",
+                text = "Jadwal: ${ScheduleFormatter.formatPickupSchedule(request.scheduledAt, request.timeSlot)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -992,6 +1162,18 @@ fun PickupRequestCard(request: PickupRequest) {
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+            }
+
+            if (request.status == PickupStatus.PENDING && onCancelClick != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onCancelClick,
+                    enabled = !isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Batalkan Penjemputan", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             }
         }

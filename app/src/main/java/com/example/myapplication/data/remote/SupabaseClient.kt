@@ -256,6 +256,14 @@ data class AdjustWasteStockRpcRequest(
     @Json(name = "p_notes") val notes: String? = null
 )
 
+data class CancelPickupRpcRequest(
+    @Json(name = "p_pickup_id") val pickupId: String
+)
+
+data class SetMyRwUnitRpcRequest(
+    @Json(name = "p_rw_unit_id") val rwUnitId: String
+)
+
 // ==================== Retrofit API Service ====================
 
 interface SupabaseApiService {
@@ -330,17 +338,31 @@ interface SupabaseApiService {
 
     // Savings Ledger (read-only from client; writes happen via trigger & RPC)
     @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
-    suspend fun getSavingsLedger(): List<SavingsLedgerDto>
+    suspend fun getSavingsLedger(
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): List<SavingsLedgerDto>
 
     @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
-    suspend fun getSavingsLedgerByWarga(@Query("warga_id") wargaIdQuery: String): List<SavingsLedgerDto>
+    suspend fun getSavingsLedgerByWarga(
+        @Query("warga_id") wargaIdQuery: String,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): List<SavingsLedgerDto>
 
     // Withdrawal Requests (read-only from client; writes happen via RPC)
     @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
-    suspend fun getWithdrawalRequests(): List<WithdrawalRequestDto>
+    suspend fun getWithdrawalRequests(
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): List<WithdrawalRequestDto>
 
     @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
-    suspend fun getWithdrawalRequestsByWarga(@Query("warga_id") wargaIdQuery: String): List<WithdrawalRequestDto>
+    suspend fun getWithdrawalRequestsByWarga(
+        @Query("warga_id") wargaIdQuery: String,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): List<WithdrawalRequestDto>
 
     // Factory Shipments
     @GET("rest/v1/factory_shipments?select=*&order=shipped_at.desc")
@@ -348,7 +370,10 @@ interface SupabaseApiService {
 
     // Audit Logs (super_admin read-only)
     @GET("rest/v1/audit_logs?select=*&order=created_at.desc")
-    suspend fun getAuditLogs(): List<AuditLogDto>
+    suspend fun getAuditLogs(
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): List<AuditLogDto>
 
     // RPC Endpoints
     @POST("rest/v1/rpc/complete_pickup")
@@ -365,6 +390,12 @@ interface SupabaseApiService {
 
     @POST("rest/v1/rpc/assign_courier")
     suspend fun assignCourierRpc(@Body body: AssignCourierRpcRequest): retrofit2.Response<Unit>
+
+    @POST("rest/v1/rpc/cancel_pickup")
+    suspend fun cancelPickupRpc(@Body body: CancelPickupRpcRequest): retrofit2.Response<Unit>
+
+    @POST("rest/v1/rpc/set_my_rw_unit")
+    suspend fun setMyRwUnitRpc(@Body body: SetMyRwUnitRpcRequest): retrofit2.Response<Unit>
 
     @POST("rest/v1/rpc/set_user_role")
     suspend fun setUserRoleRpc(@Body body: SetUserRoleRpcRequest): retrofit2.Response<Unit>

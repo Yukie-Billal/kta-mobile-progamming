@@ -33,6 +33,9 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
     val allUsers: StateFlow<List<User>> = userRepository.getAllUsers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val couriers: StateFlow<List<User>> = userRepository.getUsersByRole(UserRole.PETUGAS_LAPANGAN)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val rwUnits: StateFlow<List<RwUnit>> = rwUnitRepository.getAllRwUnits()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -44,6 +47,12 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
+    private val _isLoadingMoreLogs = MutableStateFlow(false)
+    val isLoadingMoreLogs: StateFlow<Boolean> = _isLoadingMoreLogs.asStateFlow()
+
+    private val _hasMoreAuditLogs = MutableStateFlow(true)
+    val hasMoreAuditLogs: StateFlow<Boolean> = _hasMoreAuditLogs.asStateFlow()
 
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
@@ -62,6 +71,7 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
                     _isOffline.value = false
                     _syncError.value = null
                     _isSubmitting.value = false
+                    _hasMoreAuditLogs.value = true
                 }
             }
         }
@@ -76,11 +86,16 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
             profileResult.onSuccess { syncedAdmin ->
                 authManager.onProfileSynced(syncedAdmin)
             }
+            val auditResult = auditRepository.syncWithSupabase(limit = AUDIT_PAGE_SIZE, offset = 0, append = false)
+            auditResult.onSuccess { logs ->
+                _hasMoreAuditLogs.value = logs.size >= AUDIT_PAGE_SIZE
+            }
             val results = listOf(
                 profileResult,
                 userRepository.syncProfiles(),
+                userRepository.syncCouriers(),
                 rwUnitRepository.syncWithSupabase(),
-                auditRepository.syncWithSupabase()
+                auditResult
             )
             val firstFailure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
             if (firstFailure != null) {
@@ -91,6 +106,28 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
                 _syncError.value = null
             }
             _isRefreshing.value = false
+        }
+    }
+
+    fun loadMoreAuditLogs() {
+        if (_isLoadingMoreLogs.value || !_hasMoreAuditLogs.value) return
+        _isLoadingMoreLogs.value = true
+        viewModelScope.launch {
+            try {
+                val offset = auditLogs.value.size
+                auditRepository.syncWithSupabase(limit = AUDIT_PAGE_SIZE, offset = offset, append = true)
+                    .onSuccess { nextPage ->
+                        _hasMoreAuditLogs.value = nextPage.size >= AUDIT_PAGE_SIZE
+                        _isOffline.value = false
+                        _syncError.value = null
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        _syncError.value = SupabaseErrorParser.parseErrorMessage(err)
+                    }
+            } finally {
+                _isLoadingMoreLogs.value = false
+            }
         }
     }
 
@@ -106,7 +143,7 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 userRepository.setUserRole(userId, newRole)
                     .onSuccess {
-                        val auditSyncOk = auditRepository.syncWithSupabase().isSuccess
+                        val auditSyncOk = auditRepository.syncWithSupabase(limit = AUDIT_PAGE_SIZE, offset = 0, append = false).isSuccess
                         if (userRepository.lastSyncStale || !auditSyncOk) {
                             _isOffline.value = true
                             _syncError.value = "Role diperbarui, namun sinkronisasi tampilan tertunda."
@@ -133,6 +170,7 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
         kecamatan: String,
         city: String,
         assignedCourier: String,
+        assignedCourierId: String? = null,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -146,9 +184,10 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
                     kelurahan = kelurahan,
                     kecamatan = kecamatan,
                     city = city,
-                    assignedCourierName = assignedCourier
+                    assignedCourierName = assignedCourier,
+                    assignedCourierId = assignedCourierId
                 ).onSuccess {
-                    val auditSyncOk = auditRepository.syncWithSupabase().isSuccess
+                    val auditSyncOk = auditRepository.syncWithSupabase(limit = AUDIT_PAGE_SIZE, offset = 0, append = false).isSuccess
                     if (rwUnitRepository.lastSyncStale || !auditSyncOk) {
                         _isOffline.value = true
                         _syncError.value = "Unit RW ditambahkan, namun sinkronisasi tampilan tertunda."
@@ -165,5 +204,9 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
                 _isSubmitting.value = false
             }
         }
+    }
+
+    companion object {
+        const val AUDIT_PAGE_SIZE = 50
     }
 }

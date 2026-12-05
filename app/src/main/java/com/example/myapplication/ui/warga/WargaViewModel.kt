@@ -9,11 +9,13 @@ import com.example.myapplication.data.model.Mutation
 import com.example.myapplication.data.model.MutationStatus
 import com.example.myapplication.data.model.MutationType
 import com.example.myapplication.data.model.PickupRequest
+import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.WasteItem
 import com.example.myapplication.data.remote.SupabaseErrorParser
 import com.example.myapplication.data.repository.MutationRepository
 import com.example.myapplication.data.repository.PickupRepository
+import com.example.myapplication.data.repository.RwUnitRepository
 import com.example.myapplication.data.repository.UserRepository
 import com.example.myapplication.data.repository.WasteRepository
 import kotlinx.coroutines.CoroutineScope
@@ -34,8 +36,10 @@ internal class WargaViewModelCore(
     private val wasteRepository: WasteRepository,
     private val pickupRepository: PickupRepository,
     private val mutationRepository: MutationRepository,
+    private val rwUnitRepository: RwUnitRepository,
     private val authManager: AuthManager,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(5000)
 ) {
     val currentUser: StateFlow<User?> = authManager.currentUser.flatMapLatest { user ->
         if (user != null) {
@@ -43,18 +47,21 @@ internal class WargaViewModelCore(
         } else {
             flowOf(null)
         }
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), authManager.currentUser.value)
+    }.stateIn(scope, sharingStarted, authManager.currentUser.value)
 
     val wasteCatalog: StateFlow<List<WasteItem>> = wasteRepository.getAllWasteItems()
-        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(scope, sharingStarted, emptyList())
+
+    val rwUnits: StateFlow<List<RwUnit>> = rwUnitRepository.getAllRwUnits()
+        .stateIn(scope, sharingStarted, emptyList())
 
     val myPickups: StateFlow<List<PickupRequest>> = currentUser.flatMapLatest { user ->
         if (user != null) pickupRepository.getPickupsByResident(user.id) else flowOf(emptyList())
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(scope, sharingStarted, emptyList())
 
     val myMutations: StateFlow<List<Mutation>> = currentUser.flatMapLatest { user ->
         if (user != null) mutationRepository.getMutationsByUser(user.id) else flowOf(emptyList())
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(scope, sharingStarted, emptyList())
 
     private val _selectedCategory = MutableStateFlow("Semua")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
@@ -103,6 +110,7 @@ internal class WargaViewModelCore(
             }
             val results = listOf(
                 profileResult,
+                rwUnitRepository.syncWithSupabase(),
                 wasteRepository.syncWithSupabase(),
                 pickupRepository.syncWithSupabase(wargaIdFilter = user.id),
                 mutationRepository.syncWithSupabase(wargaIdFilter = user.id)
@@ -130,6 +138,10 @@ internal class WargaViewModelCore(
     ) {
         if (_isSubmitting.value) return
         val user = currentUser.value ?: authManager.currentUser.value ?: return
+        if (user.rwUnitId.isBlank()) {
+            onError("Pilih Unit RW Anda terlebih dahulu sebelum mengajukan penjemputan.")
+            return
+        }
         _isSubmitting.value = true
         scope.launch {
             try {
@@ -155,6 +167,68 @@ internal class WargaViewModelCore(
                     _isOffline.value = SupabaseErrorParser.isNetworkError(err)
                     onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengirim permintaan penjemputan."))
                 }
+            } finally {
+                _isSubmitting.value = false
+            }
+        }
+    }
+
+    fun cancelPickup(
+        pickupId: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (_isSubmitting.value) return
+        val user = currentUser.value ?: authManager.currentUser.value ?: return
+        _isSubmitting.value = true
+        scope.launch {
+            try {
+                pickupRepository.cancelPickup(pickupId = pickupId, wargaId = user.id)
+                    .onSuccess {
+                        if (pickupRepository.lastSyncStale) {
+                            _isOffline.value = true
+                            _syncError.value = "Penjemputan dibatalkan, namun sinkronisasi tampilan tertunda."
+                        } else {
+                            _isOffline.value = false
+                            _syncError.value = null
+                        }
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal membatalkan penjemputan."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
+        }
+    }
+
+    fun selectRwUnit(
+        rwUnitId: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (_isSubmitting.value) return
+        val user = currentUser.value ?: authManager.currentUser.value ?: return
+        if (rwUnitId.isBlank()) {
+            onError("Silakan pilih Unit RW terlebih dahulu.")
+            return
+        }
+        _isSubmitting.value = true
+        scope.launch {
+            try {
+                userRepository.setMyRwUnit(user.id, user.email, rwUnitId)
+                    .onSuccess { updatedUser ->
+                        authManager.onProfileSynced(updatedUser)
+                        _isOffline.value = false
+                        _syncError.value = null
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menyimpan Unit RW."))
+                    }
             } finally {
                 _isSubmitting.value = false
             }
@@ -219,12 +293,14 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
         wasteRepository = WasteRepository(db.wasteDao()),
         pickupRepository = PickupRepository(db.pickupDao()),
         mutationRepository = MutationRepository(db.mutationDao()),
+        rwUnitRepository = RwUnitRepository(db.rwUnitDao()),
         authManager = AuthManager.getInstance(application),
         scope = viewModelScope
     )
 
     val currentUser: StateFlow<User?> = core.currentUser
     val wasteCatalog: StateFlow<List<WasteItem>> = core.wasteCatalog
+    val rwUnits: StateFlow<List<RwUnit>> = core.rwUnits
     val myPickups: StateFlow<List<PickupRequest>> = core.myPickups
     val myMutations: StateFlow<List<Mutation>> = core.myMutations
     val selectedCategory: StateFlow<String> = core.selectedCategory
@@ -246,6 +322,18 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) = core.submitPickupRequest(wasteSummary, estimatedWeightKg, scheduledAtIso, timeSlot, notes, onSuccess, onError)
+
+    fun cancelPickup(
+        pickupId: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) = core.cancelPickup(pickupId, onSuccess, onError)
+
+    fun selectRwUnit(
+        rwUnitId: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) = core.selectRwUnit(rwUnitId, onSuccess, onError)
 
     fun requestWithdrawal(
         amount: Double,

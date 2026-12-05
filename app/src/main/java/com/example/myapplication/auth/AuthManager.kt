@@ -467,12 +467,19 @@ class AuthManager internal constructor(
         scope.launch {
             val cleanName = name.trim()
             val cleanEmail = email.trim().lowercase()
-            val cleanPhone = phone.trim()
             val cleanAddress = address.trim()
 
-            if (cleanName.isBlank() || cleanEmail.isBlank() || cleanPhone.isBlank() || rwUnitId.isBlank() || cleanAddress.isBlank()) {
+            if (cleanName.isBlank() || cleanEmail.isBlank() || phone.isBlank() || rwUnitId.isBlank() || cleanAddress.isBlank()) {
                 withContext(mainDispatcher) {
                     onComplete(false, "Semua data pendaftaran wajib diisi!")
+                }
+                return@launch
+            }
+
+            val cleanPhone = PhoneNormalizer.normalize(phone)
+            if (cleanPhone == null) {
+                withContext(mainDispatcher) {
+                    onComplete(false, "Format nomor WhatsApp tidak valid! Gunakan awalan 08 atau +62 (10-15 digit).")
                 }
                 return@launch
             }
@@ -547,6 +554,9 @@ class AuthManager internal constructor(
                     ""
                 }
                 val message = when {
+                    rawErr.contains("Database error saving new user", ignoreCase = true) &&
+                        (e.code() >= 500 || e.code() == 422) ->
+                        "Nomor WhatsApp atau email sudah terdaftar. Periksa kembali data Anda."
                     rawErr.contains("already registered", ignoreCase = true) ||
                         rawErr.contains("User already exists", ignoreCase = true) ->
                         "Email sudah terdaftar! Silakan masuk menggunakan akun Anda."

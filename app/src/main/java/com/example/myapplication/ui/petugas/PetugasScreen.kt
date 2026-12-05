@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.model.PickupStatus
 import com.example.myapplication.ui.components.OfflineBanner
+import com.example.myapplication.ui.components.ScheduleFormatter
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
@@ -79,7 +80,7 @@ fun PetugasScreen(
     val wasteCatalog by viewModel.wasteCatalog.collectAsState()
     val filterTab by viewModel.filterTab.collectAsState()
     val filteredPickups by viewModel.filteredPickups.collectAsState()
-    val allPickups by viewModel.allPickups.collectAsState()
+    val todayLoadKg by viewModel.todayLoadKg.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
@@ -180,11 +181,9 @@ fun PetugasScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Dynamic Load Progress Bar
-                    val maxCapacityKg = 150.0
-                    val loadedKg = allPickups
-                        .filter { it.status == PickupStatus.COMPLETED }
-                        .sumOf { it.actualWeightKg ?: it.estimatedWeightKg }
+                    // Dynamic Today Load Progress Bar
+                    val maxCapacityKg = PetugasViewModelCore.DEFAULT_VEHICLE_CAPACITY_KG
+                    val loadedKg = todayLoadKg
                     val loadRatio = (loadedKg / maxCapacityKg).toFloat().coerceIn(0f, 1f)
                     val loadPercent = (loadRatio * 100).toInt()
                     Column {
@@ -193,12 +192,12 @@ fun PetugasScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Progres Penjemputan & Muatan Bak",
+                                text = "Muatan hari ini",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "$loadPercent% (${loadedKg.toInt()} / ${maxCapacityKg.toInt()} kg)",
+                                text = "$loadPercent% (${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", loadedKg)} / ${maxCapacityKg.toInt()} kg)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -408,7 +407,7 @@ fun PetugasTaskCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Estimasi Berat: ${pickup.estimatedWeightKg} kg | Waktu: ${pickup.timeSlot}",
+                        text = "Estimasi Berat: ${pickup.estimatedWeightKg} kg | Jadwal: ${ScheduleFormatter.formatPickupSchedule(pickup.scheduledAt, pickup.timeSlot)}",
                         style = MaterialTheme.typography.labelSmall
                     )
                     if (!pickup.notes.isNullOrBlank()) {

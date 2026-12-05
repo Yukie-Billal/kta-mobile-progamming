@@ -8,12 +8,14 @@ import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.model.Mutation
 import com.example.myapplication.data.model.MutationStatus
 import com.example.myapplication.data.model.PickupRequest
+import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.model.WasteItem
 import com.example.myapplication.data.remote.SupabaseErrorParser
 import com.example.myapplication.data.repository.MutationRepository
 import com.example.myapplication.data.repository.PickupRepository
+import com.example.myapplication.data.repository.RwUnitRepository
 import com.example.myapplication.data.repository.UserRepository
 import com.example.myapplication.data.repository.WasteRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +32,7 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
     private val mutationRepository = MutationRepository(db.mutationDao())
     private val pickupRepository = PickupRepository(db.pickupDao())
     private val userRepository = UserRepository(db.userDao())
+    private val rwUnitRepository = RwUnitRepository(db.rwUnitDao())
     private val authManager = AuthManager.getInstance(application)
 
     val currentAdmin: StateFlow<User?> = authManager.currentUser
@@ -44,6 +47,9 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val couriers: StateFlow<List<User>> = userRepository.getUsersByRole(UserRole.PETUGAS_LAPANGAN)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val rwUnits: StateFlow<List<RwUnit>> = rwUnitRepository.getAllRwUnits()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -86,6 +92,7 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
             val results = listOf(
                 profileResult,
                 userRepository.syncProfiles(),
+                rwUnitRepository.syncWithSupabase(),
                 wasteRepository.syncWithSupabase(),
                 pickupRepository.syncWithSupabase(),
                 mutationRepository.syncWithSupabase()

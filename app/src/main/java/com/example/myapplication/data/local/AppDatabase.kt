@@ -121,6 +121,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "bank_sampah_db"
                 )
                     .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance
                 instance

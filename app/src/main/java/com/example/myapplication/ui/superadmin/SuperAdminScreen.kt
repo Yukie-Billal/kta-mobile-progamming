@@ -86,10 +86,13 @@ fun SuperAdminScreen(
 ) {
     val currentAdmin by viewModel.currentSuperAdmin.collectAsState()
     val allUsers by viewModel.allUsers.collectAsState()
+    val couriers by viewModel.couriers.collectAsState()
     val rwUnits by viewModel.rwUnits.collectAsState()
     val auditLogs by viewModel.auditLogs.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
+    val isLoadingMoreLogs by viewModel.isLoadingMoreLogs.collectAsState()
+    val hasMoreAuditLogs by viewModel.hasMoreAuditLogs.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
@@ -261,7 +264,10 @@ fun SuperAdminScreen(
                     )
                     2 -> SuperAdminAuditLogsTab(
                         auditLogs = auditLogs,
-                        onRefreshLogs = { viewModel.refreshData() }
+                        hasMoreLogs = hasMoreAuditLogs,
+                        isLoadingMore = isLoadingMoreLogs,
+                        onRefreshLogs = { viewModel.refreshData() },
+                        onLoadMoreLogs = { viewModel.loadMoreAuditLogs() }
                     )
                 }
             }
@@ -291,9 +297,10 @@ fun SuperAdminScreen(
 
     if (showAddRwDialog) {
         AddRwUnitDialog(
+            couriers = couriers,
             isSubmitting = isSubmitting,
             onDismiss = { if (!isSubmitting) showAddRwDialog = false },
-            onSubmit = { code, rwName, kelurahan, kecamatan, city, assignedCourier ->
+            onSubmit = { code, rwName, kelurahan, kecamatan, city, assignedCourier, assignedCourierId ->
                 viewModel.addRwUnit(
                     code = code,
                     rwName = rwName,
@@ -301,6 +308,7 @@ fun SuperAdminScreen(
                     kecamatan = kecamatan,
                     city = city,
                     assignedCourier = assignedCourier,
+                    assignedCourierId = assignedCourierId,
                     onSuccess = {
                         showAddRwDialog = false
                         scope.launch { snackbarHostState.showSnackbar("Unit RW Master baru berhasil diaktifkan!") }
@@ -504,7 +512,10 @@ private fun SuperAdminRwTab(
 @Composable
 private fun SuperAdminAuditLogsTab(
     auditLogs: List<AuditLog>,
-    onRefreshLogs: () -> Unit
+    hasMoreLogs: Boolean = false,
+    isLoadingMore: Boolean = false,
+    onRefreshLogs: () -> Unit,
+    onLoadMoreLogs: () -> Unit = {}
 ) {
     val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm:ss", Locale.forLanguageTag("id-ID")) }
 
@@ -590,6 +601,19 @@ private fun SuperAdminAuditLogsTab(
                     Text(text = "Aksi: ${log.action}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(text = log.details, style = MaterialTheme.typography.bodySmall)
                     Text(text = dateStr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        if (hasMoreLogs) {
+            item {
+                OutlinedButton(
+                    onClick = onLoadMoreLogs,
+                    enabled = !isLoadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(if (isLoadingMore) "Memuat log berikutnya..." else "Muat lebih banyak")
                 }
             }
         }

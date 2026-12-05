@@ -30,16 +30,21 @@ class MutationRepository(
     fun getMutationsByStatus(status: MutationStatus): Flow<List<Mutation>> =
         mutationDao.getMutationsByStatus(status).map { entities -> entities.map { it.toDomainModel() } }
 
-    suspend fun syncWithSupabase(wargaIdFilter: String? = null): Result<List<Mutation>> = runCatching {
+    suspend fun syncWithSupabase(
+        wargaIdFilter: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+        append: Boolean = false
+    ): Result<List<Mutation>> = runCatching {
         val ledgerDtos = if (!wargaIdFilter.isNullOrBlank()) {
-            api.getSavingsLedgerByWarga("eq.$wargaIdFilter")
+            api.getSavingsLedgerByWarga("eq.$wargaIdFilter", limit = limit, offset = offset)
         } else {
-            api.getSavingsLedger()
+            api.getSavingsLedger(limit = limit, offset = offset)
         }
         val withdrawalDtos = if (!wargaIdFilter.isNullOrBlank()) {
-            api.getWithdrawalRequestsByWarga("eq.$wargaIdFilter")
+            api.getWithdrawalRequestsByWarga("eq.$wargaIdFilter", limit = limit, offset = offset)
         } else {
-            api.getWithdrawalRequests()
+            api.getWithdrawalRequests(limit = limit, offset = offset)
         }
 
         val ledgerMutations = ledgerDtos.map { it.toDomain() }
@@ -50,7 +55,12 @@ class MutationRepository(
 
         val merged = (ledgerMutations + pendingOrRejectedWithdrawals)
             .sortedByDescending { it.timestamp }
-        mutationDao.replaceAll(merged.map { it.toEntity() })
+        val entities = merged.map { it.toEntity() }
+        if (append) {
+            mutationDao.insertMutations(entities)
+        } else {
+            mutationDao.replaceAll(entities)
+        }
         lastSyncStale = false
         merged
     }

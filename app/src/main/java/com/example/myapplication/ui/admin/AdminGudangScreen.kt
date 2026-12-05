@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PriceChange
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -47,11 +48,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -74,9 +77,11 @@ import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.Mutation
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.model.PickupStatus
+import com.example.myapplication.data.model.RwUnit
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.WasteItem
 import com.example.myapplication.ui.components.OfflineBanner
+import com.example.myapplication.ui.components.ScheduleFormatter
 import com.example.myapplication.ui.theme.BankSampahTheme
 import kotlinx.coroutines.launch
 
@@ -94,6 +99,7 @@ fun AdminGudangScreen(
     val pendingWithdrawals by viewModel.pendingWithdrawals.collectAsState()
     val allPickups by viewModel.allPickups.collectAsState()
     val couriers by viewModel.couriers.collectAsState()
+    val rwUnits by viewModel.rwUnits.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
@@ -103,6 +109,7 @@ fun AdminGudangScreen(
     var selectedStockForEdit by remember { mutableStateOf<WasteItem?>(null) }
     var selectedWasteForEdit by remember { mutableStateOf<WasteItem?>(null) }
     var showShipToFactoryDialog by remember { mutableStateOf(false) }
+    var pendingRejectWithdrawal by remember { mutableStateOf<Mutation?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -291,20 +298,13 @@ fun AdminGudangScreen(
                             )
                         },
                         onReject = { mutation ->
-                            viewModel.rejectWithdrawal(
-                                mutation = mutation,
-                                onSuccess = {
-                                    scope.launch { snackbarHostState.showSnackbar("Penarikan saldo ditolak!") }
-                                },
-                                onError = { err ->
-                                    scope.launch { snackbarHostState.showSnackbar(err) }
-                                }
-                            )
+                            pendingRejectWithdrawal = mutation
                         }
                     )
                     3 -> AdminCourierAssignmentTab(
                         pickups = allPickups,
                         couriers = couriers,
+                        rwUnits = rwUnits,
                         isSubmitting = isSubmitting,
                         onAssign = { pickupId, courier ->
                             viewModel.assignCourier(
@@ -390,6 +390,77 @@ fun AdminGudangScreen(
             }
         )
     }
+
+    if (pendingRejectWithdrawal != null) {
+        val target = pendingRejectWithdrawal!!
+        RejectWithdrawalDialog(
+            mutation = target,
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) pendingRejectWithdrawal = null },
+            onConfirm = { reason ->
+                viewModel.rejectWithdrawal(
+                    mutation = target,
+                    reason = reason,
+                    onSuccess = {
+                        pendingRejectWithdrawal = null
+                        scope.launch { snackbarHostState.showSnackbar("Penarikan saldo ditolak!") }
+                    },
+                    onError = { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
+                    }
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun RejectWithdrawalDialog(
+    mutation: Mutation,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (reason: String?) -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tolak Penarikan Saldo?") },
+        text = {
+            Column {
+                Text(
+                    text = "${mutation.userName} • Rp ${mutation.amount.toInt()}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { if (it.length <= 200) reason = it },
+                    label = { Text("Alasan Penolakan (Opsional)") },
+                    placeholder = { Text("Contoh: Nomor rekening tidak sesuai") },
+                    supportingText = { Text("${reason.length}/200 karakter") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(reason.trim().ifBlank { null }) },
+                enabled = !isSubmitting,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text(if (isSubmitting) "Memproses..." else "Tolak Penarikan")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSubmitting) {
+                Text("Batal")
+            }
+        }
+    )
 }
 
 @Composable
@@ -700,10 +771,12 @@ private fun AdminWithdrawalQueueTab(
 private fun AdminCourierAssignmentTab(
     pickups: List<PickupRequest>,
     couriers: List<User>,
+    rwUnits: List<RwUnit> = emptyList(),
     isSubmitting: Boolean = false,
     onAssign: (pickupId: String, courier: User) -> Unit
 ) {
     val unassignedList = pickups.filter { it.status == PickupStatus.PENDING }
+    val rwById = remember(rwUnits) { rwUnits.associateBy { it.id } }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -751,9 +824,18 @@ private fun AdminCourierAssignmentTab(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    val rwInfo = rwById[pickup.rwUnitId]
                     Text(text = "Warga: ${pickup.residentName} (${pickup.rwUnitName.ifBlank { pickup.rwUnitId }})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(text = "Ringkasan: ${pickup.wasteTypeSummary} (${pickup.estimatedWeightKg} kg)", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Waktu: ${pickup.timeSlot}", style = MaterialTheme.typography.labelSmall)
+                    Text(text = "Jadwal: ${ScheduleFormatter.formatPickupSchedule(pickup.scheduledAt, pickup.timeSlot)}", style = MaterialTheme.typography.labelSmall)
+                    if (rwInfo != null && rwInfo.assignedCourier != "Belum Diatur") {
+                        Text(
+                            text = "Kurir RW: ${rwInfo.assignedCourier}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 

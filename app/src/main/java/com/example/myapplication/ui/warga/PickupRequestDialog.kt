@@ -52,10 +52,26 @@ import java.util.Locale
 import java.util.TimeZone
 
 private data class PickupSlotOption(
-    val label: String,
+    val displayLabel: String,
+    val timeSlotValue: String,
     val dayOffset: Int,
-    val hourOfDay: Int
+    val startHour: Int,
+    val endHour: Int
 )
+
+private fun buildAvailablePickupSlots(nowCal: Calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta"))): List<PickupSlotOption> {
+    val currentHour = nowCal.get(Calendar.HOUR_OF_DAY)
+    val allSlots = listOf(
+        PickupSlotOption("Hari ini, 08:00 - 10:00 WIB", "08:00 - 10:00 WIB", 0, 8, 10),
+        PickupSlotOption("Hari ini, 14:00 - 16:00 WIB", "14:00 - 16:00 WIB", 0, 14, 16),
+        PickupSlotOption("Besok, 08:00 - 10:00 WIB", "08:00 - 10:00 WIB", 1, 8, 10),
+        PickupSlotOption("Besok, 14:00 - 16:00 WIB", "14:00 - 16:00 WIB", 1, 14, 16),
+        PickupSlotOption("Lusa, 09:00 - 11:00 WIB", "09:00 - 11:00 WIB", 2, 9, 11)
+    )
+    return allSlots.filter { slot ->
+        slot.dayOffset > 0 || currentHour < slot.endHour
+    }
+}
 
 private fun buildIsoScheduledAt(dayOffset: Int, hourOfDay: Int): String {
     val cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta")).apply {
@@ -78,14 +94,7 @@ fun PickupRequestDialog(
     onDismiss: () -> Unit,
     onSubmit: (wasteSummary: String, estimatedWeightKg: Double, scheduledAtIso: String, timeSlot: String, notes: String?) -> Unit
 ) {
-    val slotOptions = remember {
-        listOf(
-            PickupSlotOption("Hari ini, 14:00 - 16:00 WIB", 0, 14),
-            PickupSlotOption("Besok, 08:00 - 10:00 WIB", 1, 8),
-            PickupSlotOption("Besok, 14:00 - 16:00 WIB", 1, 14),
-            PickupSlotOption("Lusa, 09:00 - 11:00 WIB", 2, 9)
-        )
-    }
+    val slotOptions = remember { buildAvailablePickupSlots() }
 
     var wasteSummary by remember { mutableStateOf("") }
     var estimatedWeightStr by remember { mutableStateOf("") }
@@ -229,7 +238,7 @@ fun PickupRequestDialog(
                             modifier = Modifier.padding(start = 4.dp, end = 8.dp)
                         )
                         Text(
-                            text = slot.label,
+                            text = slot.displayLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (slot == selectedSlot) FontWeight.Bold else FontWeight.Normal
                         )
@@ -270,8 +279,8 @@ fun PickupRequestDialog(
                         } else if (weight == null || weight <= 0) {
                             errorMessage = "Masukkan estimasi berat sampah yang valid"
                         } else {
-                            val scheduledAtIso = buildIsoScheduledAt(selectedSlot.dayOffset, selectedSlot.hourOfDay)
-                            onSubmit(wasteSummary.trim(), weight, scheduledAtIso, selectedSlot.label, notes.ifBlank { null })
+                            val scheduledAtIso = buildIsoScheduledAt(selectedSlot.dayOffset, selectedSlot.startHour)
+                            onSubmit(wasteSummary.trim(), weight, scheduledAtIso, selectedSlot.timeSlotValue, notes.ifBlank { null })
                         }
                     },
                     enabled = !isSubmitting,

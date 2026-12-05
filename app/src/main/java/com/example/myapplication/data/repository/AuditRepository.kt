@@ -18,10 +18,19 @@ class AuditRepository(
     fun getAllAuditLogs(): Flow<List<AuditLog>> =
         auditLogDao.getAllAuditLogs().map { entities -> entities.map { it.toDomainModel() } }
 
-    suspend fun syncWithSupabase(): Result<List<AuditLog>> = runCatching {
-        val remoteLogs = api.getAuditLogs()
+    suspend fun syncWithSupabase(
+        limit: Int = 50,
+        offset: Int = 0,
+        append: Boolean = false
+    ): Result<List<AuditLog>> = runCatching {
+        val remoteLogs = api.getAuditLogs(limit = limit, offset = offset)
         val domainLogs = remoteLogs.map { it.toDomain() }
-        auditLogDao.replaceAll(domainLogs.map { it.toEntity() })
+        val entities = domainLogs.map { it.toEntity() }
+        if (append) {
+            auditLogDao.insertAuditLogs(entities)
+        } else {
+            auditLogDao.replaceAll(entities)
+        }
         domainLogs
     }
 }

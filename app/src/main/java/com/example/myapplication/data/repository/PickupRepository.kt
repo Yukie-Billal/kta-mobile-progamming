@@ -5,6 +5,7 @@ import com.example.myapplication.data.local.entities.toDomainModel
 import com.example.myapplication.data.local.entities.toEntity
 import com.example.myapplication.data.model.PickupRequest
 import com.example.myapplication.data.remote.AssignCourierRpcRequest
+import com.example.myapplication.data.remote.CancelPickupRpcRequest
 import com.example.myapplication.data.remote.CompletePickupItemParam
 import com.example.myapplication.data.remote.CompletePickupRpcRequest
 import com.example.myapplication.data.remote.CompletePickupRpcResponse
@@ -66,7 +67,6 @@ class PickupRepository(
             "time_slot" to timeSlot,
             "pickup_address" to pickupAddress,
             "notes" to combinedNotes,
-            "status" to "pending",
             "total_estimated_weight_kg" to estimatedWeightKg
         )
         val created = api.createPickupRequest(payload).firstOrNull()?.toDomain()
@@ -103,5 +103,11 @@ class PickupRepository(
         runCatching { syncWithSupabase().getOrThrow() }
             .onFailure { lastSyncStale = true }
         response
+    }
+
+    suspend fun cancelPickup(pickupId: String, wargaId: String? = null): Result<Unit> = runCatching {
+        api.cancelPickupRpc(CancelPickupRpcRequest(pickupId = pickupId)).ensureSuccess()
+        runCatching { syncWithSupabase(wargaIdFilter = wargaId).getOrThrow() }
+            .onFailure { lastSyncStale = true }
     }
 }

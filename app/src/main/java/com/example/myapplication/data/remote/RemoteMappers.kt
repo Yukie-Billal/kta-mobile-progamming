@@ -38,8 +38,11 @@ object RemoteMappers {
         UserRole.WARGA -> "warga"
     }
 
-    fun parseIsoTimestamp(iso: String?): Long {
-        if (iso.isNullOrBlank()) return System.currentTimeMillis()
+    fun parseIsoTimestamp(iso: String?): Long =
+        parseIsoTimestampOrNull(iso) ?: System.currentTimeMillis()
+
+    fun parseIsoTimestampOrNull(iso: String?): Long? {
+        if (iso.isNullOrBlank()) return null
         val normalized = normalizeFraction(iso)
         val formats = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
@@ -60,7 +63,7 @@ object RemoteMappers {
             }
         }
         logger.warning("Gagal mem-parse timestamp ISO (panjang=${iso.length})")
-        return System.currentTimeMillis()
+        return null
     }
 
     fun ProfileDto.toDomain(emailFallback: String = ""): User = User(

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.myapplication.data.model.WasteItem
+import com.example.myapplication.ui.components.ThousandsVisualTransformation
 
 @Composable
 fun EditPriceDialog(
@@ -85,10 +86,11 @@ fun EditPriceDialog(
                 OutlinedTextField(
                     value = priceStr,
                     onValueChange = {
-                        priceStr = it
+                        priceStr = it.filter(Char::isDigit)
                         errorMessage = null
                     },
                     label = { Text("Harga Warga per ${wasteItem.unit} (Rp)") },
+                    visualTransformation = remember { ThousandsVisualTransformation() },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
@@ -103,10 +105,11 @@ fun EditPriceDialog(
                 OutlinedTextField(
                     value = factoryPriceStr,
                     onValueChange = {
-                        factoryPriceStr = it
+                        factoryPriceStr = it.filter(Char::isDigit)
                         errorMessage = null
                     },
                     label = { Text("Harga Pabrik per ${wasteItem.unit} (Rp)") },
+                    visualTransformation = remember { ThousandsVisualTransformation() },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     leadingIcon = { Icon(Icons.Default.Factory, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),

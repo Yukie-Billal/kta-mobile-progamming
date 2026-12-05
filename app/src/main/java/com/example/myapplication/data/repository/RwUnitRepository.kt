@@ -36,7 +36,8 @@ class RwUnitRepository(
         kelurahan: String,
         kecamatan: String,
         city: String,
-        assignedCourierName: String
+        assignedCourierName: String,
+        assignedCourierId: String? = null
     ): Result<RwUnit> = runCatching {
         val created = api.createRwUnit(
             RwUnitDto(
@@ -45,6 +46,7 @@ class RwUnitRepository(
                 kelurahan = kelurahan,
                 kecamatan = kecamatan,
                 city = city,
+                assignedCourierId = assignedCourierId?.ifBlank { null },
                 assignedCourierName = assignedCourierName.ifBlank { null }
             )
         ).firstOrNull()?.toDomain() ?: error("Gagal menyimpan unit RW ke server.")

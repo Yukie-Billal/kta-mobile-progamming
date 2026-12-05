@@ -152,6 +152,7 @@ fun WeighingValidationDialog(
                     )
                 } else {
                     activeCatalog.forEach { item ->
+                        val nearFull = item.maxCapacityKg > 0 && (item.currentStockKg / item.maxCapacityKg) >= 0.85
                         OutlinedTextField(
                             value = weightInputs[item.id].orEmpty(),
                             onValueChange = { raw ->
@@ -160,6 +161,16 @@ fun WeighingValidationDialog(
                             },
                             label = { Text("${item.name} (${item.unit}) - Rp ${item.pricePerKg.toInt()}/${item.unit}") },
                             placeholder = { Text("0.0") },
+                            supportingText = if (nearFull) {
+                                {
+                                    Text(
+                                        text = "Gudang hampir penuh (${item.currentStockKg}/${item.maxCapacityKg} ${item.unit})",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             leadingIcon = { Icon(Icons.Default.Scale, contentDescription = null) },
                             modifier = Modifier

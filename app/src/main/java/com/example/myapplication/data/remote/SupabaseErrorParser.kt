@@ -1,6 +1,7 @@
 package com.example.myapplication.data.remote
 
-import org.json.JSONObject
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
@@ -12,6 +13,10 @@ fun Response<Unit>.ensureSuccess() {
 }
 
 object SupabaseErrorParser {
+
+    private val mapAdapter = Moshi.Builder().build().adapter<Map<String, Any?>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+    )
 
     fun isNetworkError(throwable: Throwable): Boolean = throwable is IOException
 
@@ -39,10 +44,10 @@ object SupabaseErrorParser {
     private fun extractMessageFromJson(rawBody: String): String? {
         if (rawBody.isBlank()) return null
         return try {
-            val json = JSONObject(rawBody)
+            val parsed = mapAdapter.fromJson(rawBody) ?: return null
             listOf("message", "error_description", "msg", "error", "hint")
                 .firstNotNullOfOrNull { key ->
-                    json.optString(key).takeIf { it.isNotBlank() }
+                    (parsed[key] as? String)?.takeIf { it.isNotBlank() }
                 }
         } catch (_: Exception) {
             rawBody.takeIf { it.length <= 200 }

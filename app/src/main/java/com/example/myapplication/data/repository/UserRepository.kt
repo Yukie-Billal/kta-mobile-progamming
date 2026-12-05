@@ -7,6 +7,7 @@ import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.remote.RemoteMappers
 import com.example.myapplication.data.remote.RemoteMappers.toDomain
+import com.example.myapplication.data.remote.SetMyRwUnitRpcRequest
 import com.example.myapplication.data.remote.SetUserRoleRpcRequest
 import com.example.myapplication.data.remote.SupabaseApiService
 import com.example.myapplication.data.remote.SupabaseClient
@@ -75,5 +76,10 @@ class UserRepository(
         api.setUserRoleRpc(SetUserRoleRpcRequest(userId = userId, role = dbRole)).ensureSuccess()
         runCatching { syncProfiles().getOrThrow() }
             .onFailure { lastSyncStale = true }
+    }
+
+    suspend fun setMyRwUnit(userId: String, email: String, rwUnitId: String): Result<User> = runCatching {
+        api.setMyRwUnitRpc(SetMyRwUnitRpcRequest(rwUnitId = rwUnitId)).ensureSuccess()
+        syncCurrentUserProfile(userId, email).getOrThrow()
     }
 }
