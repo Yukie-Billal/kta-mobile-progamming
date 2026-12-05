@@ -176,4 +176,72 @@ class RemoteMappersUnitTest {
         assertEquals(UserRole.ADMIN_GUDANG, audit.actorRole)
         assertEquals("APPROVE_WITHDRAWAL", audit.action)
     }
+
+    @Test
+    fun parseIsoTimestamp_normalizesMicrosecondsMillisecondsZAndOffsets() {
+        val micro = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24.718452+00:00")
+        val milli = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24.718+00:00")
+        assertEquals(milli, micro)
+
+        val oneDigit = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24.7+00:00")
+        val threeDigits = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24.700+00:00")
+        assertEquals(threeDigits, oneDigit)
+
+        val noFractionOffset = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24+00:00")
+        val noFractionZ = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24Z")
+        assertEquals(noFractionZ, noFractionOffset)
+
+        val zMicro = RemoteMappers.parseIsoTimestamp("2026-11-30T06:23:24.718452Z")
+        assertEquals(milli, zMicro)
+
+        val plusSeven = RemoteMappers.parseIsoTimestamp("2026-11-30T13:23:24.718+07:00")
+        assertEquals(milli, plusSeven)
+    }
+
+    @Test
+    fun parseIsoTimestamp_preservesOrderAcrossOneSecondBoundaryWithMicroseconds() {
+        val older = SavingsLedgerDto(
+            id = "m-1",
+            wargaId = "w-1",
+            txType = "credit",
+            amountRp = 10000.0,
+            balanceBeforeRp = 0.0,
+            balanceAfterRp = 10000.0,
+            description = "Mutasi 1",
+            createdAt = "2026-11-30T06:23:24.990123+00:00"
+        ).toDomain()
+
+        val newer = SavingsLedgerDto(
+            id = "m-2",
+            wargaId = "w-1",
+            txType = "debit",
+            amountRp = 5000.0,
+            balanceBeforeRp = 10000.0,
+            balanceAfterRp = 5000.0,
+            description = "Mutasi 2",
+            createdAt = "2026-11-30T06:23:25.100456+00:00"
+        ).toDomain()
+
+        assertTrue(newer.timestamp > older.timestamp)
+        val sorted = listOf(older, newer).sortedByDescending { it.timestamp }
+        assertEquals("m-2", sorted.first().id)
+        assertEquals("m-1", sorted.last().id)
+    }
+
+    @Test
+    fun pickupRequestDto_toDomain_mapsAllStatuses() {
+        fun dtoWithStatus(s: String) = PickupRequestDto(
+            id = "p-$s",
+            wargaId = "w-1",
+            pickupAddress = "Jl. Test",
+            status = s
+        ).toDomain().status
+
+        assertEquals(PickupStatus.ASSIGNED, dtoWithStatus("scheduled"))
+        assertEquals(PickupStatus.ASSIGNED, dtoWithStatus("assigned"))
+        assertEquals(PickupStatus.IN_PROGRESS, dtoWithStatus("in_progress"))
+        assertEquals(PickupStatus.CANCELLED, dtoWithStatus("cancelled"))
+        assertEquals(PickupStatus.COMPLETED, dtoWithStatus("completed"))
+        assertEquals(PickupStatus.PENDING, dtoWithStatus("pending"))
+    }
 }

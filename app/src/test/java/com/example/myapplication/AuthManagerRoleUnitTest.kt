@@ -1,0 +1,281 @@
+package com.example.myapplication
+
+import com.example.myapplication.auth.AuthManager
+import com.example.myapplication.auth.TokenStore
+import com.example.myapplication.data.local.dao.RwUnitDao
+import com.example.myapplication.data.local.dao.UserDao
+import com.example.myapplication.data.local.entities.RwUnitEntity
+import com.example.myapplication.data.local.entities.UserEntity
+import com.example.myapplication.data.model.UserRole
+import com.example.myapplication.data.remote.SupabaseApiService
+import com.example.myapplication.data.remote.SupabaseClient
+import com.example.myapplication.data.repository.RwUnitRepository
+import com.example.myapplication.data.repository.UserRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AuthManagerRoleUnitTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var api: SupabaseApiService
+    private lateinit var tokenStore: FakeTokenStore
+    private lateinit var userDao: InMemoryUserDao
+    private lateinit var rwUnitDao: InMemoryRwUnitDao
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        api = SupabaseClient.createApiService(
+            baseUrl = server.url("/").toString(),
+            anonKey = "test-anon-key",
+            enableAuthenticator = false
+        )
+        tokenStore = FakeTokenStore()
+        userDao = InMemoryUserDao()
+        rwUnitDao = InMemoryRwUnitDao()
+        SupabaseClient.clearAccessToken()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        SupabaseClient.clearAccessToken()
+    }
+
+    private fun createAuthManager(autoRestore: Boolean = false): AuthManager {
+        val dispatcher = UnconfinedTestDispatcher()
+        return AuthManager.createForTest(
+            tokenStore = tokenStore,
+            api = api,
+            userRepository = UserRepository(userDao, api),
+            rwUnitRepository = RwUnitRepository(rwUnitDao, api),
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            autoRestore = autoRestore
+        )
+    }
+
+    @Test
+    fun loginWithEmail_mapsAllFourRolesCorrectly() = runTest {
+        val roleCases = listOf(
+            "warga" to UserRole.WARGA,
+            "petugas" to UserRole.PETUGAS_LAPANGAN,
+            "admin" to UserRole.ADMIN_GUDANG,
+            "super_admin" to UserRole.SUPER_ADMIN
+        )
+
+        for ((dbRole, expectedRole) in roleCases) {
+            val authManager = createAuthManager()
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"access_token":"jwt-$dbRole","refresh_token":"ref-$dbRole","user":{"id":"u-$dbRole","email":"$dbRole@bsb.id"}}""")
+            )
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""[{"id":"u-$dbRole","full_name":"User $dbRole","role":"$dbRole","rw_unit_id":"rw-1","address":"Bandung"}]""")
+            )
+
+            val result = CompletableDeferred<Pair<Boolean, String?>>()
+            authManager.loginWithEmail("$dbRole@bsb.id", "Password123") { ok, err ->
+                result.complete(ok to err)
+            }
+            val (ok, err) = result.await()
+            assertTrue("Expected login success for $dbRole, got $err", ok)
+            assertNull(err)
+            assertTrue(authManager.isLoggedIn.value)
+            assertEquals(expectedRole, authManager.activeRole.value)
+            assertEquals(expectedRole, authManager.currentUser.value?.role)
+        }
+    }
+
+    @Test
+    fun loginWithEmail_whenProfileReturns500_cancelsLoginAndClearsToken() = runTest {
+        val authManager = createAuthManager()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"access_token":"jwt-1","refresh_token":"ref-1","user":{"id":"u-1","email":"petugas@bsb.id"}}""")
+        )
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"DB error"}"""))
+
+        val result = CompletableDeferred<Pair<Boolean, String?>>()
+        authManager.loginWithEmail("petugas@bsb.id", "Password123") { ok, err ->
+            result.complete(ok to err)
+        }
+        val (ok, err) = result.await()
+
+        assertFalse(ok)
+        assertTrue(err?.contains("Gagal memuat profil", ignoreCase = true) == true)
+        assertFalse(authManager.isLoggedIn.value)
+        assertEquals(UserRole.WARGA, authManager.activeRole.value)
+        assertNull(authManager.currentUser.value)
+        assertNull(tokenStore.getAccessToken())
+        assertNull(SupabaseClient.getAccessToken())
+        assertEquals(0, userDao.items.value.size)
+    }
+
+    @Test
+    fun loginWithEmail_whenProfileEmpty_cancelsLoginAndClearsToken() = runTest {
+        val authManager = createAuthManager()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"access_token":"jwt-1","refresh_token":"ref-1","user":{"id":"u-1","email":"admin@bsb.id"}}""")
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        val result = CompletableDeferred<Pair<Boolean, String?>>()
+        authManager.loginWithEmail("admin@bsb.id", "Password123") { ok, err ->
+            result.complete(ok to err)
+        }
+        val (ok, err) = result.await()
+
+        assertFalse(ok)
+        assertTrue(err?.contains("Profil akun tidak ditemukan", ignoreCase = true) == true)
+        assertFalse(authManager.isLoggedIn.value)
+        assertEquals(UserRole.WARGA, authManager.activeRole.value)
+        assertNull(tokenStore.getAccessToken())
+        assertNull(SupabaseClient.getAccessToken())
+        assertEquals(0, userDao.items.value.size)
+    }
+
+    @Test
+    fun loginWithEmail_whenProfileDisconnects_cancelsLoginAndClearsToken() = runTest {
+        val authManager = createAuthManager()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"access_token":"jwt-1","refresh_token":"ref-1","user":{"id":"u-1","email":"admin@bsb.id"}}""")
+        )
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+
+        val result = CompletableDeferred<Pair<Boolean, String?>>()
+        authManager.loginWithEmail("admin@bsb.id", "Password123") { ok, err ->
+            result.complete(ok to err)
+        }
+        val (ok, _) = result.await()
+
+        assertFalse(ok)
+        assertFalse(authManager.isLoggedIn.value)
+        assertNull(tokenStore.getAccessToken())
+        assertNull(SupabaseClient.getAccessToken())
+    }
+
+    @Test
+    fun restoreSession_whenProfileMissingAndNoCache_doesNotGuessWargaAndClearsTokens() = runTest {
+        tokenStore.saveSession("old-access", "old-refresh", "u-1", "admin@bsb.id")
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"access_token":"new-access","refresh_token":"new-refresh","user":{"id":"u-1","email":"admin@bsb.id"}}""")
+        )
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"error"}"""))
+
+        val authManager = createAuthManager(autoRestore = false)
+        authManager.restoreSession().join()
+
+        assertFalse(authManager.isLoggedIn.value)
+        assertNull(authManager.currentUser.value)
+        assertNull(tokenStore.getAccessToken())
+        assertNull(SupabaseClient.getAccessToken())
+    }
+
+    @Test
+    fun loginWithEmail_lockoutOnlyCountsCredentialFailuresNotNetworkErrors() = runTest {
+        val authManager = createAuthManager()
+
+        // Network failure should NOT increment failedAttempts
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val netRes = CompletableDeferred<Pair<Boolean, String?>>()
+        authManager.loginWithEmail("warga@bsb.id", "Password123") { ok, err -> netRes.complete(ok to err) }
+        assertFalse(netRes.await().first)
+        assertEquals(0, authManager.failedAttempts.value)
+
+        // Credential failure (400) SHOULD increment failedAttempts
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant"}"""))
+        val credRes = CompletableDeferred<Pair<Boolean, String?>>()
+        authManager.loginWithEmail("warga@bsb.id", "WrongPass") { ok, err -> credRes.complete(ok to err) }
+        assertFalse(credRes.await().first)
+        assertEquals(1, authManager.failedAttempts.value)
+    }
+}
+
+private class FakeTokenStore : TokenStore {
+    private var accessToken: String? = null
+    private var refreshToken: String? = null
+    private var userId: String? = null
+    private var email: String? = null
+
+    override fun saveSession(accessToken: String, refreshToken: String?, userId: String, email: String) {
+        this.accessToken = accessToken
+        if (!refreshToken.isNullOrBlank()) {
+            this.refreshToken = refreshToken
+        }
+        this.userId = userId
+        this.email = email
+    }
+
+    override fun getAccessToken(): String? = accessToken
+    override fun getRefreshToken(): String? = refreshToken
+    override fun getUserId(): String? = userId
+    override fun getUserEmail(): String? = email
+
+    override fun clear() {
+        accessToken = null
+        refreshToken = null
+        userId = null
+        email = null
+    }
+}
+
+private class InMemoryUserDao : UserDao {
+    val items = MutableStateFlow<List<UserEntity>>(emptyList())
+    override fun getAllUsers(): Flow<List<UserEntity>> = items
+    override suspend fun getAllUsersSync(): List<UserEntity> = items.value
+    override fun getUserById(userId: String): Flow<UserEntity?> =
+        items.map { list -> list.firstOrNull { it.id == userId } }
+    override suspend fun getUserByIdSync(userId: String): UserEntity? =
+        items.value.firstOrNull { it.id == userId }
+    override fun getUsersByRole(roleName: String): Flow<List<UserEntity>> =
+        items.map { list -> list.filter { it.role.name == roleName } }
+    override suspend fun insertUser(user: UserEntity) {
+        items.value = items.value.filterNot { it.id == user.id } + user
+    }
+    override suspend fun insertUsers(users: List<UserEntity>) {
+        items.value = users
+    }
+    override suspend fun clearAll() {
+        items.value = emptyList()
+    }
+}
+
+private class InMemoryRwUnitDao : RwUnitDao {
+    val items = MutableStateFlow<List<RwUnitEntity>>(emptyList())
+    override fun getAllRwUnits(): Flow<List<RwUnitEntity>> = items
+    override suspend fun getRwUnitById(id: String): RwUnitEntity? = items.value.firstOrNull { it.id == id }
+    override suspend fun insertRwUnits(rwUnits: List<RwUnitEntity>) {
+        items.value = rwUnits
+    }
+    override suspend fun clearAll() {
+        items.value = emptyList()
+    }
+}

@@ -12,6 +12,8 @@ import com.example.myapplication.data.remote.SupabaseApiService
 import com.example.myapplication.data.remote.SupabaseClient
 import com.example.myapplication.data.repository.RwUnitRepository
 import com.example.myapplication.data.repository.UserRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,18 +28,26 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.logging.Logger
 
-class AuthManager private constructor(
-    context: Context,
-    private val tokenStore: TokenStore = EncryptedSessionStorage(context.applicationContext),
-    private val api: SupabaseApiService = SupabaseClient.apiService
+class AuthManager internal constructor(
+    private val tokenStore: TokenStore,
+    private val api: SupabaseApiService,
+    private val userRepository: UserRepository,
+    private val rwUnitRepository: RwUnitRepository,
+    private val clearUserCacheAction: suspend () -> Unit,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    autoRestore: Boolean = true
 ) {
 
-    private val db = AppDatabase.getInstance(context.applicationContext)
-    private val userRepository = UserRepository(db.userDao(), api)
-    private val rwUnitRepository = RwUnitRepository(db.rwUnitDao(), api)
-    private val passwordRecoveryManager = PasswordRecoveryManager(api)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val logger = Logger.getLogger("AuthManager")
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        logger.warning("AuthManager coroutine error: ${throwable.javaClass.simpleName}")
+        _isAuthLoading.value = false
+        _isRestoringSession.value = false
+    }
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher + exceptionHandler)
 
     val rwUnits: Flow<List<RwUnit>> = rwUnitRepository.getAllRwUnits()
 
@@ -50,7 +60,7 @@ class AuthManager private constructor(
     private val _isLoggedIn = MutableStateFlow(false)
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
-    private val _isRestoringSession = MutableStateFlow(true)
+    private val _isRestoringSession = MutableStateFlow(autoRestore)
     val isRestoringSession: StateFlow<Boolean> = _isRestoringSession.asStateFlow()
 
     private val _isDarkTheme = MutableStateFlow(false)
@@ -72,7 +82,9 @@ class AuthManager private constructor(
 
     init {
         SupabaseClient.setTokenRefreshCallback { refreshAccessTokenSync() }
-        restoreSession()
+        if (autoRestore) {
+            restoreSession()
+        }
     }
 
     fun toggleTheme() {
@@ -85,8 +97,8 @@ class AuthManager private constructor(
         }
     }
 
-    private fun restoreSession() {
-        scope.launch {
+    internal fun restoreSession(): Job {
+        return scope.launch {
             _isRestoringSession.value = true
             try {
                 val savedRefresh = tokenStore.getRefreshToken()
@@ -96,6 +108,8 @@ class AuthManager private constructor(
 
                 if (savedRefresh.isNullOrBlank() || savedUserId.isNullOrBlank()) {
                     clearSessionTokensOnly()
+                    _currentUser.value = null
+                    _isLoggedIn.value = false
                     return@launch
                 }
 
@@ -107,6 +121,8 @@ class AuthManager private constructor(
 
                     if (newAccess.isNullOrBlank()) {
                         clearSessionTokensOnly()
+                        _currentUser.value = null
+                        _isLoggedIn.value = false
                         return@launch
                     }
 
@@ -120,31 +136,59 @@ class AuthManager private constructor(
 
                     val user = userRepository.syncCurrentUserProfile(uid, email).getOrNull()
                         ?: userRepository.getUserByIdSync(uid)
-                        ?: User(
-                            id = uid,
-                            name = email.substringBefore("@").ifBlank { "Nasabah" },
-                            email = email,
-                            phone = "",
-                            role = UserRole.WARGA,
-                            rwUnitId = "",
-                            address = "Bandung Raya"
-                        )
+
+                    if (user == null) {
+                        clearSessionTokensOnly()
+                        _currentUser.value = null
+                        _isLoggedIn.value = false
+                        return@launch
+                    }
 
                     _currentUser.value = user
                     _activeRole.value = user.role
                     _isLoggedIn.value = true
                 } catch (_: IOException) {
                     // Offline restore from encrypted token + Room cache
-                    val cachedUser = userRepository.getUserByIdSync(savedUserId)
+                    val cachedUser = runCatching { userRepository.getUserByIdSync(savedUserId) }.getOrNull()
                     if (!savedAccess.isNullOrBlank() && cachedUser != null) {
                         SupabaseClient.setAccessToken(savedAccess)
                         _currentUser.value = cachedUser
                         _activeRole.value = cachedUser.role
                         _isLoggedIn.value = true
+                    } else {
+                        _currentUser.value = null
+                        _isLoggedIn.value = false
                     }
                 } catch (e: HttpException) {
                     if (e.code() in listOf(400, 401, 403)) {
                         clearSessionTokensOnly()
+                        _currentUser.value = null
+                        _isLoggedIn.value = false
+                    } else {
+                        val cachedUser = runCatching { userRepository.getUserByIdSync(savedUserId) }.getOrNull()
+                        if (!savedAccess.isNullOrBlank() && cachedUser != null) {
+                            SupabaseClient.setAccessToken(savedAccess)
+                            _currentUser.value = cachedUser
+                            _activeRole.value = cachedUser.role
+                            _isLoggedIn.value = true
+                        } else {
+                            clearSessionTokensOnly()
+                            _currentUser.value = null
+                            _isLoggedIn.value = false
+                        }
+                    }
+                } catch (e: Exception) {
+                    logger.warning("Gagal memulihkan sesi: ${e.javaClass.simpleName}")
+                    val cachedUser = runCatching { userRepository.getUserByIdSync(savedUserId) }.getOrNull()
+                    if (!savedAccess.isNullOrBlank() && cachedUser != null) {
+                        SupabaseClient.setAccessToken(savedAccess)
+                        _currentUser.value = cachedUser
+                        _activeRole.value = cachedUser.role
+                        _isLoggedIn.value = true
+                    } else {
+                        clearSessionTokensOnly()
+                        _currentUser.value = null
+                        _isLoggedIn.value = false
                     }
                 }
             } finally {
@@ -211,6 +255,8 @@ class AuthManager private constructor(
         }
     }
 
+    private val passwordRecoveryManager = PasswordRecoveryManager(api)
+
     fun loginWithEmail(
         emailInput: String,
         passwordInput: String,
@@ -224,7 +270,7 @@ class AuthManager private constructor(
                     val remainingSec = (remainingMillis + 999L) / 1000L
                     _lockoutRemainingSeconds.value = remainingSec
                     _isLoggedIn.value = false
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onResult(
                             false,
                             "Terlalu banyak percobaan gagal ($failedLoginAttempts/$MAX_LOGIN_ATTEMPTS). Percobaan login diblokir selama $remainingSec detik."
@@ -241,25 +287,25 @@ class AuthManager private constructor(
 
             val trimmedEmail = emailInput.trim().lowercase()
             if (trimmedEmail.isBlank()) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onResult(false, "Alamat email tidak boleh kosong!")
                 }
                 return@launch
             }
             if (!trimmedEmail.contains("@") || !trimmedEmail.contains(".")) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onResult(false, "Gunakan alamat email terdaftar (login nomor HP belum didukung).")
                 }
                 return@launch
             }
             if (passwordInput.isBlank()) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onResult(false, "Kata sandi tidak boleh kosong!")
                 }
                 return@launch
             }
             if (passwordInput.length < 6) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onResult(false, "Kata sandi minimal 6 karakter!")
                 }
                 return@launch
@@ -269,9 +315,9 @@ class AuthManager private constructor(
             try {
                 val authRes = try {
                     api.loginAuth(AuthRequestDto(email = trimmedEmail, password = passwordInput))
-                } catch (e: IOException) {
+                } catch (_: IOException) {
                     // Network error: never count toward credential lockout
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onResult(false, "Gagal terhubung ke server. Periksa koneksi internet Anda.")
                     }
                     return@launch
@@ -302,8 +348,14 @@ class AuthManager private constructor(
                             }
                         }
                     }
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onResult(false, message)
+                    }
+                    return@launch
+                } catch (e: Exception) {
+                    logger.warning("Unexpected auth response error: ${e.javaClass.simpleName}")
+                    withContext(mainDispatcher) {
+                        onResult(false, "Terjadi kesalahan saat memproses respons autentikasi. Coba lagi.")
                     }
                     return@launch
                 }
@@ -311,7 +363,7 @@ class AuthManager private constructor(
                 val authUserId = authRes.user?.id
                 val accessToken = authRes.accessToken
                 if (authUserId.isNullOrBlank() || accessToken.isNullOrBlank()) {
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onResult(false, "Respons autentikasi dari server tidak lengkap.")
                     }
                     return@launch
@@ -333,36 +385,48 @@ class AuthManager private constructor(
                 )
                 SupabaseClient.setAccessToken(accessToken)
 
-                val remoteMatch = try {
-                    api.queryProfiles("eq.$authUserId").firstOrNull()
-                } catch (_: Exception) {
-                    null
+                val remoteProfiles = try {
+                    api.queryProfiles("eq.$authUserId")
+                } catch (e: Exception) {
+                    logger.warning("Gagal memuat profil setelah login: ${e.javaClass.simpleName}")
+                    clearSessionTokensOnly()
+                    _currentUser.value = null
+                    _isLoggedIn.value = false
+                    withContext(mainDispatcher) {
+                        onResult(false, "Gagal memuat profil akun. Periksa koneksi lalu coba lagi.")
+                    }
+                    return@launch
                 }
 
-                val matchedUser = if (remoteMatch != null) {
-                    remoteMatch.toDomain(userEmail).also {
-                        userRepository.saveLocalUser(it)
+                val remoteMatch = remoteProfiles.firstOrNull()
+                if (remoteMatch == null) {
+                    clearSessionTokensOnly()
+                    _currentUser.value = null
+                    _isLoggedIn.value = false
+                    withContext(mainDispatcher) {
+                        onResult(false, "Profil akun tidak ditemukan. Hubungi admin.")
                     }
-                } else {
-                    User(
-                        id = authUserId,
-                        name = userEmail.substringBefore("@").ifBlank { "Nasabah Baru" },
-                        email = userEmail,
-                        phone = authRes.user.phone.orEmpty(),
-                        role = UserRole.WARGA,
-                        rwUnitId = "",
-                        address = "Bandung Raya"
-                    ).also {
-                        userRepository.saveLocalUser(it)
-                    }
+                    return@launch
+                }
+
+                val matchedUser = remoteMatch.toDomain(userEmail).also {
+                    userRepository.saveLocalUser(it)
                 }
 
                 _currentUser.value = matchedUser
                 _activeRole.value = matchedUser.role
                 _isLoggedIn.value = true
 
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onResult(true, null)
+                }
+            } catch (e: Exception) {
+                logger.warning("Unexpected login error: ${e.javaClass.simpleName}")
+                clearSessionTokensOnly()
+                _currentUser.value = null
+                _isLoggedIn.value = false
+                withContext(mainDispatcher) {
+                    onResult(false, "Terjadi kesalahan sistem saat masuk. Silakan coba lagi.")
                 }
             } finally {
                 _isAuthLoading.value = false
@@ -386,14 +450,14 @@ class AuthManager private constructor(
             val cleanAddress = address.trim()
 
             if (cleanName.isBlank() || cleanEmail.isBlank() || cleanPhone.isBlank() || rwUnitId.isBlank() || cleanAddress.isBlank()) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onComplete(false, "Semua data pendaftaran wajib diisi!")
                 }
                 return@launch
             }
 
             if (password.length < 8) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onComplete(false, "Kata sandi minimal 8 karakter!")
                 }
                 return@launch
@@ -416,7 +480,7 @@ class AuthManager private constructor(
 
                 val registeredId = signUpRes.user?.id
                 if (registeredId.isNullOrBlank()) {
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onComplete(false, "Pendaftaran gagal diproses oleh server.")
                     }
                     return@launch
@@ -446,11 +510,11 @@ class AuthManager private constructor(
                     _currentUser.value = newUser
                     _activeRole.value = newUser.role
                     _isLoggedIn.value = true
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onComplete(true, null)
                     }
                 } else {
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         onComplete(true, "Pendaftaran berhasil! Silakan verifikasi email Anda terlebih dahulu lalu masuk.")
                     }
                 }
@@ -470,15 +534,15 @@ class AuthManager private constructor(
                         "Kata sandi minimal 8 karakter dan tidak terlalu lemah."
                     else -> "Registrasi gagal (HTTP ${e.code()}). Periksa kembali data Anda."
                 }
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onComplete(false, message)
                 }
             } catch (_: IOException) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onComplete(false, "Gagal terhubung ke server. Periksa koneksi internet Anda.")
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     onComplete(false, "Terjadi kesalahan saat registrasi: ${e.localizedMessage ?: "Coba lagi"}")
                 }
             } finally {
@@ -495,7 +559,7 @@ class AuthManager private constructor(
             _isAuthLoading.value = true
             try {
                 val result = passwordRecoveryManager.requestOtp(email)
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     result.onSuccess { msg -> onResult(true, msg) }
                         .onFailure { err -> onResult(false, err.localizedMessage) }
                 }
@@ -527,7 +591,7 @@ class AuthManager private constructor(
                         _isLoggedIn.value = false
                     }
                 )
-                withContext(Dispatchers.Main) {
+                withContext(mainDispatcher) {
                     result.onSuccess {
                         onResult(true, "Kata sandi berhasil diperbarui! Silakan masuk dengan kata sandi baru Anda.")
                     }.onFailure { err ->
@@ -546,7 +610,7 @@ class AuthManager private constructor(
         _activeRole.value = UserRole.WARGA
         _isLoggedIn.value = false
         scope.launch {
-            db.clearUserCache()
+            clearUserCacheAction()
         }
     }
 
@@ -559,10 +623,39 @@ class AuthManager private constructor(
 
         fun getInstance(context: Context): AuthManager {
             return INSTANCE ?: synchronized(this) {
-                val instance = AuthManager(context.applicationContext)
+                val appContext = context.applicationContext
+                val db = AppDatabase.getInstance(appContext)
+                val api = SupabaseClient.apiService
+                val instance = AuthManager(
+                    tokenStore = EncryptedSessionStorage(appContext),
+                    api = api,
+                    userRepository = UserRepository(db.userDao(), api),
+                    rwUnitRepository = RwUnitRepository(db.rwUnitDao(), api),
+                    clearUserCacheAction = { db.clearUserCache() }
+                )
                 INSTANCE = instance
                 instance
             }
         }
+
+        internal fun createForTest(
+            tokenStore: TokenStore,
+            api: SupabaseApiService,
+            userRepository: UserRepository,
+            rwUnitRepository: RwUnitRepository,
+            clearUserCacheAction: suspend () -> Unit = {},
+            ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+            mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+            autoRestore: Boolean = false
+        ): AuthManager = AuthManager(
+            tokenStore = tokenStore,
+            api = api,
+            userRepository = userRepository,
+            rwUnitRepository = rwUnitRepository,
+            clearUserCacheAction = clearUserCacheAction,
+            ioDispatcher = ioDispatcher,
+            mainDispatcher = mainDispatcher,
+            autoRestore = autoRestore
+        )
     }
 }

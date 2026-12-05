@@ -14,8 +14,15 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.logging.Logger
 
 object RemoteMappers {
+
+    private val FRACTION_REGEX = Regex("""\.(\d+)""")
+    private val logger = Logger.getLogger("RemoteMappers")
+
+    private fun normalizeFraction(iso: String): String =
+        FRACTION_REGEX.replace(iso.trim()) { "." + it.groupValues[1].padEnd(3, '0').take(3) }
 
     fun parseRoleFromDb(role: String?): UserRole = when (role?.lowercase()) {
         "petugas" -> UserRole.PETUGAS_LAPANGAN
@@ -33,12 +40,11 @@ object RemoteMappers {
 
     fun parseIsoTimestamp(iso: String?): Long {
         if (iso.isNullOrBlank()) return System.currentTimeMillis()
+        val normalized = normalizeFraction(iso)
         val formats = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
             "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'",
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             "yyyy-MM-dd'T'HH:mm:ss"
         )
@@ -46,12 +52,14 @@ object RemoteMappers {
             try {
                 val sdf = SimpleDateFormat(pattern, Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
+                    isLenient = false
                 }
-                val parsed = sdf.parse(iso)
+                val parsed = sdf.parse(normalized)
                 if (parsed != null) return parsed.time
             } catch (_: Exception) {
             }
         }
+        logger.warning("Gagal mem-parse timestamp ISO (panjang=${iso.length})")
         return System.currentTimeMillis()
     }
 
