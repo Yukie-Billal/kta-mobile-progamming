@@ -42,18 +42,42 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _isSubmitting = MutableStateFlow(false)
+    val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
+    private var lastObservedUserId: String? = authManager.currentUser.value?.id
+
+    init {
+        viewModelScope.launch {
+            authManager.currentUser.collect { user ->
+                val newId = user?.id
+                if (newId != lastObservedUserId) {
+                    lastObservedUserId = newId
+                    _isOffline.value = false
+                    _syncError.value = null
+                    _isSubmitting.value = false
+                }
+            }
+        }
+    }
+
     fun refreshData() {
-        authManager.currentUser.value ?: return
+        val admin = authManager.currentUser.value ?: return
         viewModelScope.launch {
             _isRefreshing.value = true
             _syncError.value = null
+            val profileResult = userRepository.syncCurrentUserProfile(admin.id, admin.email)
+            profileResult.onSuccess { syncedAdmin ->
+                authManager.onProfileSynced(syncedAdmin)
+            }
             val results = listOf(
+                profileResult,
                 userRepository.syncProfiles(),
                 rwUnitRepository.syncWithSupabase(),
                 auditRepository.syncWithSupabase()
@@ -76,17 +100,29 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
         viewModelScope.launch {
-            userRepository.setUserRole(userId, newRole)
-                .onSuccess {
-                    auditRepository.syncWithSupabase()
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal memperbarui role pengguna."))
-                }
+            try {
+                userRepository.setUserRole(userId, newRole)
+                    .onSuccess {
+                        val auditSyncOk = auditRepository.syncWithSupabase().isSuccess
+                        if (userRepository.lastSyncStale || !auditSyncOk) {
+                            _isOffline.value = true
+                            _syncError.value = "Role diperbarui, namun sinkronisasi tampilan tertunda."
+                        } else {
+                            _isOffline.value = false
+                            _syncError.value = null
+                        }
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal memperbarui role pengguna."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 
@@ -100,21 +136,33 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
         viewModelScope.launch {
-            rwUnitRepository.addRwUnit(
-                code = code,
-                rwName = rwName,
-                kelurahan = kelurahan,
-                kecamatan = kecamatan,
-                city = city,
-                assignedCourierName = assignedCourier
-            ).onSuccess {
-                auditRepository.syncWithSupabase()
-                _isOffline.value = false
-                onSuccess()
-            }.onFailure { err ->
-                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menambahkan unit RW."))
+            try {
+                rwUnitRepository.addRwUnit(
+                    code = code,
+                    rwName = rwName,
+                    kelurahan = kelurahan,
+                    kecamatan = kecamatan,
+                    city = city,
+                    assignedCourierName = assignedCourier
+                ).onSuccess {
+                    val auditSyncOk = auditRepository.syncWithSupabase().isSuccess
+                    if (rwUnitRepository.lastSyncStale || !auditSyncOk) {
+                        _isOffline.value = true
+                        _syncError.value = "Unit RW ditambahkan, namun sinkronisasi tampilan tertunda."
+                    } else {
+                        _isOffline.value = false
+                        _syncError.value = null
+                    }
+                    onSuccess()
+                }.onFailure { err ->
+                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menambahkan unit RW."))
+                }
+            } finally {
+                _isSubmitting.value = false
             }
         }
     }

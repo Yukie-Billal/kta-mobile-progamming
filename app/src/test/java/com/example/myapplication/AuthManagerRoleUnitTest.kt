@@ -217,6 +217,84 @@ class AuthManagerRoleUnitTest {
         assertFalse(credRes.await().first)
         assertEquals(1, authManager.failedAttempts.value)
     }
+
+    @Test
+    fun onProfileSynced_updatesActiveRole_andEmitsNoticeOnDowngrade() = runTest {
+        val authManager = createAuthManager()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"access_token":"jwt-admin","refresh_token":"ref-admin","user":{"id":"u-1","email":"admin@bsb.id"}}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"id":"u-1","full_name":"Admin","role":"admin","rw_unit_id":"rw-1"}]""")
+        )
+        val loginDone = CompletableDeferred<Boolean>()
+        authManager.loginWithEmail("admin@bsb.id", "Password123") { ok, _ -> loginDone.complete(ok) }
+        assertTrue(loginDone.await())
+        assertEquals(UserRole.ADMIN_GUDANG, authManager.activeRole.value)
+
+        // Role downgraded by Super Admin to warga
+        val downgradedUser = authManager.currentUser.value!!.copy(role = UserRole.WARGA)
+        authManager.onProfileSynced(downgradedUser)
+
+        assertEquals(UserRole.WARGA, authManager.activeRole.value)
+        assertEquals("Hak akses akun Anda berubah", authManager.roleChangeNotice.value)
+        authManager.consumeRoleChangeNotice()
+        assertNull(authManager.roleChangeNotice.value)
+    }
+
+    @Test
+    fun logout_callsServerLogoutEndpoint_clearsStateAndCache_andJoinsBeforeNextLogin() = runTest {
+        var cacheClearedCount = 0
+        val dispatcher = UnconfinedTestDispatcher()
+        val authManager = AuthManager.createForTest(
+            tokenStore = tokenStore,
+            api = api,
+            userRepository = UserRepository(userDao, api),
+            rwUnitRepository = RwUnitRepository(rwUnitDao, api),
+            clearUserCacheAction = {
+                cacheClearedCount++
+                userDao.clearAll()
+            },
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+            autoRestore = false
+        )
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"access_token":"jwt-petugas","refresh_token":"ref-petugas","user":{"id":"u-1","email":"p@bsb.id"}}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"id":"u-1","full_name":"Petugas","role":"petugas","rw_unit_id":"rw-1"}]""")
+        )
+        val loginDone = CompletableDeferred<Boolean>()
+        authManager.loginWithEmail("p@bsb.id", "Password123") { ok, _ -> loginDone.complete(ok) }
+        assertTrue(loginDone.await())
+        server.takeRequest()
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        authManager.logout().join()
+
+        assertFalse(authManager.isLoggedIn.value)
+        assertNull(authManager.currentUser.value)
+        assertEquals(UserRole.WARGA, authManager.activeRole.value)
+        assertNull(tokenStore.getAccessToken())
+        assertNull(SupabaseClient.getAccessToken())
+        assertEquals(1, cacheClearedCount)
+
+        val logoutReq = server.takeRequest()
+        assertEquals("POST", logoutReq.method)
+        assertEquals("/auth/v1/logout", logoutReq.path)
+        assertEquals("Bearer jwt-petugas", logoutReq.getHeader("Authorization"))
+    }
 }
 
 private class FakeTokenStore : TokenStore {

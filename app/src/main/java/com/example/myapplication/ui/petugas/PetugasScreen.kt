@@ -81,6 +81,7 @@ fun PetugasScreen(
     val filteredPickups by viewModel.filteredPickups.collectAsState()
     val allPickups by viewModel.allPickups.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isSubmitting by viewModel.isSubmitting.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
@@ -274,6 +275,7 @@ fun PetugasScreen(
                     items(filteredPickups) { pickup ->
                         PetugasTaskCard(
                             pickup = pickup,
+                            isSubmitting = isSubmitting,
                             onAssignClick = {
                                 viewModel.assignPickupToMe(
                                     pickup = pickup,
@@ -320,7 +322,8 @@ fun PetugasScreen(
         WeighingValidationDialog(
             pickupRequest = selectedPickupForWeighing!!,
             wasteCatalog = wasteCatalog,
-            onDismiss = { selectedPickupForWeighing = null },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) selectedPickupForWeighing = null },
             onConfirmValidation = { items ->
                 viewModel.completeWeighingValidation(
                     pickup = selectedPickupForWeighing!!,
@@ -347,6 +350,7 @@ fun PetugasScreen(
 @Composable
 fun PetugasTaskCard(
     pickup: PickupRequest,
+    isSubmitting: Boolean = false,
     onAssignClick: () -> Unit,
     onWeighClick: () -> Unit,
     onCallClick: (String) -> Unit
@@ -439,6 +443,7 @@ fun PetugasTaskCard(
                     PickupStatus.PENDING -> {
                         Button(
                             onClick = onAssignClick,
+                            enabled = !isSubmitting,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1.5f),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
@@ -451,6 +456,7 @@ fun PetugasTaskCard(
                     PickupStatus.ASSIGNED, PickupStatus.IN_PROGRESS -> {
                         Button(
                             onClick = onWeighClick,
+                            enabled = !isSubmitting,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1.5f),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)

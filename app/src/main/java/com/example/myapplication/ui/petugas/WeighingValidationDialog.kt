@@ -18,10 +18,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Scale
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +51,7 @@ import com.example.myapplication.data.remote.CompletePickupItemParam
 fun WeighingValidationDialog(
     pickupRequest: PickupRequest,
     wasteCatalog: List<WasteItem>,
+    isSubmitting: Boolean = false,
     onDismiss: () -> Unit,
     onConfirmValidation: (items: List<CompletePickupItemParam>) -> Unit
 ) {
@@ -64,7 +67,7 @@ fun WeighingValidationDialog(
         w * item.pricePerKg
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!isSubmitting) onDismiss() }) {
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -94,7 +97,7 @@ fun WeighingValidationDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, enabled = !isSubmitting) {
                         Icon(imageVector = Icons.Default.Close, contentDescription = "Tutup")
                     }
                 }
@@ -256,12 +259,21 @@ fun WeighingValidationDialog(
                             onConfirmValidation(items)
                         }
                     },
+                    enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     Text(
-                        text = "Validasi & Simpan ke Buku Kas",
+                        text = if (isSubmitting) "Menyimpan..." else "Validasi & Simpan ke Buku Kas",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(vertical = 4.dp)
                     )

@@ -49,18 +49,42 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _isSubmitting = MutableStateFlow(false)
+    val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
+    private var lastObservedUserId: String? = authManager.currentUser.value?.id
+
+    init {
+        viewModelScope.launch {
+            authManager.currentUser.collect { user ->
+                val newId = user?.id
+                if (newId != lastObservedUserId) {
+                    lastObservedUserId = newId
+                    _isOffline.value = false
+                    _syncError.value = null
+                    _isSubmitting.value = false
+                }
+            }
+        }
+    }
+
     fun refreshData() {
         val admin = authManager.currentUser.value ?: return
         viewModelScope.launch {
             _isRefreshing.value = true
             _syncError.value = null
+            val profileResult = userRepository.syncCurrentUserProfile(admin.id, admin.email)
+            profileResult.onSuccess { syncedAdmin ->
+                authManager.onProfileSynced(syncedAdmin)
+            }
             val results = listOf(
+                profileResult,
                 userRepository.syncProfiles(),
                 wasteRepository.syncWithSupabase(),
                 pickupRepository.syncWithSupabase(),
@@ -74,9 +98,17 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
                 _isOffline.value = false
                 _syncError.value = null
             }
-            // Keep currentAdmin reference fresh if updated on server
-            userRepository.syncCurrentUserProfile(admin.id, admin.email)
             _isRefreshing.value = false
+        }
+    }
+
+    private fun markSyncOutcome(stale: Boolean) {
+        if (stale) {
+            _isOffline.value = true
+            _syncError.value = "Perubahan tersimpan di server, namun sinkronisasi tampilan tertunda."
+        } else {
+            _isOffline.value = false
+            _syncError.value = null
         }
     }
 
@@ -87,16 +119,22 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
         viewModelScope.launch {
-            wasteRepository.updateWastePrice(categoryId, newPrice, newFactoryPrice)
-                .onSuccess {
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal memperbarui harga sampah."))
-                }
+            try {
+                wasteRepository.updateWastePrice(categoryId, newPrice, newFactoryPrice)
+                    .onSuccess {
+                        markSyncOutcome(wasteRepository.lastSyncStale)
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal memperbarui harga sampah."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 
@@ -107,16 +145,22 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
         viewModelScope.launch {
-            wasteRepository.adjustWasteStock(categoryId, stockKg, maxCapacityKg)
-                .onSuccess {
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menyesuaikan stok gudang."))
-                }
+            try {
+                wasteRepository.adjustWasteStock(categoryId, stockKg, maxCapacityKg)
+                    .onSuccess {
+                        markSyncOutcome(wasteRepository.lastSyncStale)
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menyesuaikan stok gudang."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 
@@ -128,16 +172,22 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
         viewModelScope.launch {
-            wasteRepository.shipToFactory(categoryId, weightKg, destination, notes)
-                .onSuccess {
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mencatat pengiriman ke pabrik."))
-                }
+            try {
+                wasteRepository.shipToFactory(categoryId, weightKg, destination, notes)
+                    .onSuccess {
+                        markSyncOutcome(wasteRepository.lastSyncStale)
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mencatat pengiriman ke pabrik."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 
@@ -146,18 +196,24 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
         val withdrawalId = mutation.withdrawalId ?: mutation.id
+        _isSubmitting.value = true
         viewModelScope.launch {
-            mutationRepository.decideWithdrawal(withdrawalId, approve = true)
-                .onSuccess {
-                    userRepository.syncProfiles()
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menyetujui penarikan saldo."))
-                }
+            try {
+                mutationRepository.decideWithdrawal(withdrawalId, approve = true)
+                    .onSuccess {
+                        val profileSyncOk = userRepository.syncProfiles().isSuccess
+                        markSyncOutcome(mutationRepository.lastSyncStale || !profileSyncOk)
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menyetujui penarikan saldo."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 
@@ -167,17 +223,23 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
         val withdrawalId = mutation.withdrawalId ?: mutation.id
+        _isSubmitting.value = true
         viewModelScope.launch {
-            mutationRepository.decideWithdrawal(withdrawalId, approve = false, reason = reason)
-                .onSuccess {
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menolak penarikan saldo."))
-                }
+            try {
+                mutationRepository.decideWithdrawal(withdrawalId, approve = false, reason = reason)
+                    .onSuccess {
+                        markSyncOutcome(mutationRepository.lastSyncStale)
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menolak penarikan saldo."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 
@@ -187,16 +249,22 @@ class AdminGudangViewModel(application: Application) : AndroidViewModel(applicat
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
         viewModelScope.launch {
-            pickupRepository.assignCourier(pickupId, courier.id)
-                .onSuccess {
-                    _isOffline.value = false
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menugaskan kurir."))
-                }
+            try {
+                pickupRepository.assignCourier(pickupId, courier.id)
+                    .onSuccess {
+                        markSyncOutcome(pickupRepository.lastSyncStale)
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                        onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal menugaskan kurir."))
+                    }
+            } finally {
+                _isSubmitting.value = false
+            }
         }
     }
 }

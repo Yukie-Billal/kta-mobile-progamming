@@ -11,15 +11,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.example.myapplication.auth.AuthManager
 import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.ui.admin.AdminGudangScreen
@@ -54,12 +59,21 @@ class MainActivity : ComponentActivity() {
             val lockoutRemainingSeconds by authManager.lockoutRemainingSeconds.collectAsState()
             val isAuthLoading by authManager.isAuthLoading.collectAsState()
             val rwUnits by authManager.rwUnits.collectAsState(initial = emptyList())
+            val roleChangeNotice by authManager.roleChangeNotice.collectAsState()
+            val globalSnackbarHostState = remember { SnackbarHostState() }
+
+            LaunchedEffect(roleChangeNotice) {
+                val msg = roleChangeNotice ?: return@LaunchedEffect
+                globalSnackbarHostState.showSnackbar(msg)
+                authManager.consumeRoleChangeNotice()
+            }
 
             BankSampahTheme(darkTheme = isDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     if (isRestoringSession) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -142,6 +156,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+                    SnackbarHost(
+                        hostState = globalSnackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 84.dp)
+                    )
                     }
                 }
             }

@@ -124,6 +124,7 @@ fun WargaScreen(
     val myMutations by viewModel.myMutations.collectAsState()
     val selectedCategory by viewModel.selectedCategory.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isSubmitting by viewModel.isSubmitting.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
@@ -271,7 +272,8 @@ fun WargaScreen(
     if (showPickupDialog) {
         PickupRequestDialog(
             currentUser = currentUser,
-            onDismiss = { showPickupDialog = false },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) showPickupDialog = false },
             onSubmit = { wasteSummary, estimatedWeightKg, scheduledAtIso, timeSlot, notes ->
                 viewModel.submitPickupRequest(
                     wasteSummary = wasteSummary,
@@ -298,7 +300,8 @@ fun WargaScreen(
     if (showWithdrawalDialog) {
         WithdrawalDialog(
             currentUser = currentUser,
-            onDismiss = { showWithdrawalDialog = false },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) showWithdrawalDialog = false },
             onSubmit = { amount, accountDetails ->
                 viewModel.requestWithdrawal(
                     amount = amount,

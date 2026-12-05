@@ -95,10 +95,11 @@ fun AdminGudangScreen(
     val allPickups by viewModel.allPickups.collectAsState()
     val couriers by viewModel.couriers.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isSubmitting by viewModel.isSubmitting.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(currentAdmin?.id) { mutableIntStateOf(0) }
     var selectedStockForEdit by remember { mutableStateOf<WasteItem?>(null) }
     var selectedWasteForEdit by remember { mutableStateOf<WasteItem?>(null) }
     var showShipToFactoryDialog by remember { mutableStateOf(false) }
@@ -277,6 +278,7 @@ fun AdminGudangScreen(
                     )
                     2 -> AdminWithdrawalQueueTab(
                         withdrawals = pendingWithdrawals,
+                        isSubmitting = isSubmitting,
                         onApprove = { mutation ->
                             viewModel.approveWithdrawal(
                                 mutation = mutation,
@@ -303,6 +305,7 @@ fun AdminGudangScreen(
                     3 -> AdminCourierAssignmentTab(
                         pickups = allPickups,
                         couriers = couriers,
+                        isSubmitting = isSubmitting,
                         onAssign = { pickupId, courier ->
                             viewModel.assignCourier(
                                 pickupId = pickupId,
@@ -324,7 +327,8 @@ fun AdminGudangScreen(
     if (selectedStockForEdit != null) {
         EditStockDialog(
             item = selectedStockForEdit!!,
-            onDismiss = { selectedStockForEdit = null },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) selectedStockForEdit = null },
             onSubmit = { stockKg, maxCapacityKg ->
                 viewModel.adjustStock(
                     categoryId = selectedStockForEdit!!.id,
@@ -345,7 +349,8 @@ fun AdminGudangScreen(
     if (selectedWasteForEdit != null) {
         EditPriceDialog(
             wasteItem = selectedWasteForEdit!!,
-            onDismiss = { selectedWasteForEdit = null },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) selectedWasteForEdit = null },
             onSubmit = { newPrice, newFactoryPrice ->
                 viewModel.updatePrice(
                     categoryId = selectedWasteForEdit!!.id,
@@ -366,7 +371,8 @@ fun AdminGudangScreen(
     if (showShipToFactoryDialog) {
         ShipToFactoryDialog(
             wasteItems = wasteItems,
-            onDismiss = { showShipToFactoryDialog = false },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) showShipToFactoryDialog = false },
             onSubmit = { categoryId, weightKg, destination, notes ->
                 viewModel.shipToFactory(
                     categoryId = categoryId,
@@ -589,6 +595,7 @@ private fun AdminPriceCatalogTab(
 @Composable
 private fun AdminWithdrawalQueueTab(
     withdrawals: List<Mutation>,
+    isSubmitting: Boolean = false,
     onApprove: (Mutation) -> Unit,
     onReject: (Mutation) -> Unit
 ) {
@@ -662,6 +669,7 @@ private fun AdminWithdrawalQueueTab(
                     ) {
                         OutlinedButton(
                             onClick = { onReject(mutation) },
+                            enabled = !isSubmitting,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -672,6 +680,7 @@ private fun AdminWithdrawalQueueTab(
 
                         Button(
                             onClick = { onApprove(mutation) },
+                            enabled = !isSubmitting,
                             modifier = Modifier.weight(1.5f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
@@ -691,6 +700,7 @@ private fun AdminWithdrawalQueueTab(
 private fun AdminCourierAssignmentTab(
     pickups: List<PickupRequest>,
     couriers: List<User>,
+    isSubmitting: Boolean = false,
     onAssign: (pickupId: String, courier: User) -> Unit
 ) {
     val unassignedList = pickups.filter { it.status == PickupStatus.PENDING }
@@ -750,6 +760,7 @@ private fun AdminCourierAssignmentTab(
                     Box {
                         Button(
                             onClick = { dropdownExpanded = true },
+                            enabled = !isSubmitting,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)

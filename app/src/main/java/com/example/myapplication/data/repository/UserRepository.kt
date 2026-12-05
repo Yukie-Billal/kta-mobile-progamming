@@ -18,6 +18,9 @@ class UserRepository(
     private val userDao: UserDao,
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
+    @Volatile
+    var lastSyncStale: Boolean = false
+        private set
 
     fun getAllUsers(): Flow<List<User>> =
         userDao.getAllUsers().map { entities -> entities.map { it.toDomainModel() } }
@@ -49,6 +52,7 @@ class UserRepository(
             dto.toDomain(existingById[dto.id]?.email.orEmpty())
         }
         userDao.replaceAll(domainUsers.map { it.toEntity() })
+        lastSyncStale = false
         domainUsers
     }
 
@@ -69,6 +73,7 @@ class UserRepository(
     suspend fun setUserRole(userId: String, newRole: UserRole): Result<Unit> = runCatching {
         val dbRole = RemoteMappers.roleToDbValue(newRole)
         api.setUserRoleRpc(SetUserRoleRpcRequest(userId = userId, role = dbRole)).ensureSuccess()
-        syncProfiles().getOrThrow()
+        runCatching { syncProfiles().getOrThrow() }
+            .onFailure { lastSyncStale = true }
     }
 }

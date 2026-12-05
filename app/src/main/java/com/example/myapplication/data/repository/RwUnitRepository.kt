@@ -15,6 +15,9 @@ class RwUnitRepository(
     private val rwUnitDao: RwUnitDao,
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
+    @Volatile
+    var lastSyncStale: Boolean = false
+        private set
 
     fun getAllRwUnits(): Flow<List<RwUnit>> =
         rwUnitDao.getAllRwUnits().map { entities -> entities.map { it.toDomainModel() } }
@@ -23,6 +26,7 @@ class RwUnitRepository(
         val remoteUnits = api.getRwUnits()
         val domainUnits = remoteUnits.map { it.toDomain() }
         rwUnitDao.replaceAll(domainUnits.map { it.toEntity() })
+        lastSyncStale = false
         domainUnits
     }
 
@@ -44,7 +48,11 @@ class RwUnitRepository(
                 assignedCourierName = assignedCourierName.ifBlank { null }
             )
         ).firstOrNull()?.toDomain() ?: error("Gagal menyimpan unit RW ke server.")
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure {
+                lastSyncStale = true
+                rwUnitDao.insertRwUnits(listOf(created.toEntity()))
+            }
         created
     }
 }

@@ -17,6 +17,9 @@ class MutationRepository(
     private val mutationDao: MutationDao,
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
+    @Volatile
+    var lastSyncStale: Boolean = false
+        private set
 
     fun getAllMutations(): Flow<List<Mutation>> =
         mutationDao.getAllMutations().map { entities -> entities.map { it.toDomainModel() } }
@@ -48,6 +51,7 @@ class MutationRepository(
         val merged = (ledgerMutations + pendingOrRejectedWithdrawals)
             .sortedByDescending { it.timestamp }
         mutationDao.replaceAll(merged.map { it.toEntity() })
+        lastSyncStale = false
         merged
     }
 
@@ -62,7 +66,8 @@ class MutationRepository(
                 destination = destination
             )
         )
-        syncWithSupabase(wargaIdFilter = wargaId).getOrThrow()
+        runCatching { syncWithSupabase(wargaIdFilter = wargaId).getOrThrow() }
+            .onFailure { lastSyncStale = true }
         withdrawalId
     }
 
@@ -78,6 +83,7 @@ class MutationRepository(
                 reason = reason
             )
         )
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure { lastSyncStale = true }
     }
 }

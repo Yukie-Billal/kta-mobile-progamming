@@ -18,6 +18,9 @@ class WasteRepository(
     private val wasteDao: WasteDao,
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
+    @Volatile
+    var lastSyncStale: Boolean = false
+        private set
 
     fun getAllWasteItems(): Flow<List<WasteItem>> =
         wasteDao.getAllWasteItems().map { entities -> entities.map { it.toDomainModel() } }
@@ -26,6 +29,7 @@ class WasteRepository(
         val remoteCategories = api.getWasteCategories()
         val domainItems = remoteCategories.map { it.toDomain() }
         wasteDao.replaceAll(domainItems.map { it.toEntity() })
+        lastSyncStale = false
         domainItems
     }
 
@@ -41,7 +45,8 @@ class WasteRepository(
                 factoryPrice = newFactoryPrice
             )
         ).ensureSuccess()
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure { lastSyncStale = true }
     }
 
     suspend fun adjustWasteStock(
@@ -58,7 +63,8 @@ class WasteRepository(
                 notes = notes
             )
         ).ensureSuccess()
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure { lastSyncStale = true }
     }
 
     suspend fun shipToFactory(
@@ -75,7 +81,8 @@ class WasteRepository(
                 notes = notes
             )
         )
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure { lastSyncStale = true }
         shipmentId
     }
 }

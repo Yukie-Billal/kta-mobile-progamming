@@ -69,10 +69,15 @@ class AuthManager internal constructor(
     private val _isAuthLoading = MutableStateFlow(false)
     val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
 
+    private val _roleChangeNotice = MutableStateFlow<String?>(null)
+    val roleChangeNotice: StateFlow<String?> = _roleChangeNotice.asStateFlow()
+
     // Client-side UX lockout counter (only counts actual credential failures, never network errors)
     private var failedLoginAttempts = 0
     private var lockoutEndTime = 0L
     private var lockoutTimerJob: Job? = null
+    @Volatile
+    private var logoutJob: Job? = null
 
     private val _failedAttempts = MutableStateFlow(0)
     val failedAttempts: StateFlow<Int> = _failedAttempts.asStateFlow()
@@ -95,6 +100,21 @@ class AuthManager internal constructor(
         scope.launch {
             rwUnitRepository.syncWithSupabase()
         }
+    }
+
+    fun onProfileSynced(user: User) {
+        val previousRole = _activeRole.value
+        _currentUser.value = user
+        if (user.role != previousRole) {
+            _activeRole.value = user.role
+            if (user.role.privilegeRank < previousRole.privilegeRank) {
+                _roleChangeNotice.value = "Hak akses akun Anda berubah"
+            }
+        }
+    }
+
+    fun consumeRoleChangeNotice() {
+        _roleChangeNotice.value = null
     }
 
     internal fun restoreSession(): Job {
@@ -313,6 +333,7 @@ class AuthManager internal constructor(
 
             _isAuthLoading.value = true
             try {
+                logoutJob?.join()
                 val authRes = try {
                     api.loginAuth(AuthRequestDto(email = trimmedEmail, password = passwordInput))
                 } catch (_: IOException) {
@@ -465,6 +486,7 @@ class AuthManager internal constructor(
 
             _isAuthLoading.value = true
             try {
+                logoutJob?.join()
                 val signUpRes = api.signUpAuth(
                     AuthRequestDto(
                         email = cleanEmail,
@@ -604,14 +626,23 @@ class AuthManager internal constructor(
         }
     }
 
-    fun logout() {
+    fun logout(): Job {
+        val currentToken = tokenStore.getAccessToken() ?: SupabaseClient.getAccessToken()
         clearSessionTokensOnly()
         _currentUser.value = null
         _activeRole.value = UserRole.WARGA
         _isLoggedIn.value = false
-        scope.launch {
-            clearUserCacheAction()
+        _roleChangeNotice.value = null
+        val previousLogoutJob = logoutJob
+        val job = scope.launch {
+            previousLogoutJob?.join()
+            if (!currentToken.isNullOrBlank()) {
+                runCatching { api.logoutAuth("Bearer $currentToken") }
+            }
+            runCatching { clearUserCacheAction() }
         }
+        logoutJob = job
+        return job
     }
 
     companion object {

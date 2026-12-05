@@ -19,6 +19,9 @@ class PickupRepository(
     private val pickupDao: PickupDao,
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
+    @Volatile
+    var lastSyncStale: Boolean = false
+        private set
 
     fun getAllPickupRequests(): Flow<List<PickupRequest>> =
         pickupDao.getAllPickupRequests().map { entities -> entities.map { it.toDomainModel() } }
@@ -37,6 +40,7 @@ class PickupRepository(
         }
         val domainPickups = remotePickups.map { it.toDomain() }
         pickupDao.replaceAll(domainPickups.map { it.toEntity() })
+        lastSyncStale = false
         domainPickups
     }
 
@@ -67,9 +71,11 @@ class PickupRepository(
         )
         val created = api.createPickupRequest(payload).firstOrNull()?.toDomain()
             ?: error("Server tidak mengembalikan data penjemputan.")
-        syncWithSupabase(wargaIdFilter = wargaId).getOrNull() ?: run {
-            pickupDao.insertPickupRequest(created.toEntity())
-        }
+        runCatching { syncWithSupabase(wargaIdFilter = wargaId).getOrThrow() }
+            .onFailure {
+                lastSyncStale = true
+                pickupDao.insertPickupRequest(created.toEntity())
+            }
         created
     }
 
@@ -80,7 +86,8 @@ class PickupRepository(
                 courierId = courierId
             )
         ).ensureSuccess()
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure { lastSyncStale = true }
     }
 
     suspend fun completePickup(
@@ -93,7 +100,8 @@ class PickupRepository(
                 items = items
             )
         )
-        syncWithSupabase().getOrThrow()
+        runCatching { syncWithSupabase().getOrThrow() }
+            .onFailure { lastSyncStale = true }
         response
     }
 }

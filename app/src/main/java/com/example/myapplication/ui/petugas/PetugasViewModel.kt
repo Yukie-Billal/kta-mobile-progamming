@@ -15,6 +15,7 @@ import com.example.myapplication.data.remote.SupabaseErrorParser
 import com.example.myapplication.data.repository.PickupRepository
 import com.example.myapplication.data.repository.UserRepository
 import com.example.myapplication.data.repository.WasteRepository
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,24 +24,26 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class PetugasViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val db = AppDatabase.getInstance(application)
-    private val userRepository = UserRepository(db.userDao())
-    private val wasteRepository = WasteRepository(db.wasteDao())
-    private val pickupRepository = PickupRepository(db.pickupDao())
-    private val authManager = AuthManager.getInstance(application)
-
+internal class PetugasViewModelCore(
+    private val userRepository: UserRepository,
+    private val wasteRepository: WasteRepository,
+    private val pickupRepository: PickupRepository,
+    private val authManager: AuthManager,
+    private val scope: CoroutineScope
+) {
     val currentCourier: StateFlow<User?> = authManager.currentUser
 
     val wasteCatalog: StateFlow<List<WasteItem>> = wasteRepository.getAllWasteItems()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _filterTab = MutableStateFlow("Tugas Saya")
     val filterTab: StateFlow<String> = _filterTab.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _isSubmitting = MutableStateFlow(false)
+    val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
 
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
@@ -49,7 +52,7 @@ class PetugasViewModel(application: Application) : AndroidViewModel(application)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     val allPickups: StateFlow<List<PickupRequest>> = pickupRepository.getAllPickupRequests()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredPickups: StateFlow<List<PickupRequest>> = combine(allPickups, filterTab, currentCourier) { list, tab, courier ->
         val courierId = courier?.id.orEmpty()
@@ -59,7 +62,24 @@ class PetugasViewModel(application: Application) : AndroidViewModel(application)
             "Selesai" -> list.filter { it.status == PickupStatus.COMPLETED && (courierId.isBlank() || it.assignedCourierId == courierId) }
             else -> list
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var lastObservedUserId: String? = authManager.currentUser.value?.id
+
+    init {
+        scope.launch {
+            authManager.currentUser.collect { user ->
+                val newId = user?.id
+                if (newId != lastObservedUserId) {
+                    lastObservedUserId = newId
+                    _filterTab.value = "Tugas Saya"
+                    _isOffline.value = false
+                    _syncError.value = null
+                    _isSubmitting.value = false
+                }
+            }
+        }
+    }
 
     fun setFilterTab(tab: String) {
         _filterTab.value = tab
@@ -67,11 +87,15 @@ class PetugasViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshData() {
         val courier = authManager.currentUser.value ?: return
-        viewModelScope.launch {
+        scope.launch {
             _isRefreshing.value = true
             _syncError.value = null
+            val profileResult = userRepository.syncCurrentUserProfile(courier.id, courier.email)
+            profileResult.onSuccess { syncedUser ->
+                authManager.onProfileSynced(syncedUser)
+            }
             val results = listOf(
-                userRepository.syncCurrentUserProfile(courier.id, courier.email),
+                profileResult,
                 wasteRepository.syncWithSupabase(),
                 pickupRepository.syncWithSupabase()
             )
@@ -92,17 +116,29 @@ class PetugasViewModel(application: Application) : AndroidViewModel(application)
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isSubmitting.value) return
         val courier = currentCourier.value ?: return
-        viewModelScope.launch {
-            pickupRepository.assignCourier(
-                pickupId = pickup.id,
-                courierId = courier.id
-            ).onSuccess {
-                _isOffline.value = false
-                onSuccess()
-            }.onFailure { err ->
-                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengambil tugas penjemputan."))
+        _isSubmitting.value = true
+        scope.launch {
+            try {
+                pickupRepository.assignCourier(
+                    pickupId = pickup.id,
+                    courierId = courier.id
+                ).onSuccess {
+                    if (pickupRepository.lastSyncStale) {
+                        _isOffline.value = true
+                        _syncError.value = "Tugas diambil, namun sinkronisasi tampilan tertunda."
+                    } else {
+                        _isOffline.value = false
+                        _syncError.value = null
+                    }
+                    onSuccess()
+                }.onFailure { err ->
+                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengambil tugas penjemputan."))
+                }
+            } finally {
+                _isSubmitting.value = false
             }
         }
     }
@@ -113,18 +149,69 @@ class PetugasViewModel(application: Application) : AndroidViewModel(application)
         onSuccess: (CompletePickupRpcResponse) -> Unit,
         onError: (String) -> Unit
     ) {
-        viewModelScope.launch {
-            pickupRepository.completePickup(
-                pickupId = pickup.id,
-                items = items
-            ).onSuccess { response ->
-                wasteRepository.syncWithSupabase()
-                _isOffline.value = false
-                onSuccess(response)
-            }.onFailure { err ->
-                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal memvalidasi timbangan."))
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
+        scope.launch {
+            try {
+                pickupRepository.completePickup(
+                    pickupId = pickup.id,
+                    items = items
+                ).onSuccess { response ->
+                    val wasteSyncOk = wasteRepository.syncWithSupabase().isSuccess
+                    if (pickupRepository.lastSyncStale || !wasteSyncOk) {
+                        _isOffline.value = true
+                        _syncError.value = "Timbangan tersimpan, namun sinkronisasi tampilan tertunda."
+                    } else {
+                        _isOffline.value = false
+                        _syncError.value = null
+                    }
+                    onSuccess(response)
+                }.onFailure { err ->
+                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal memvalidasi timbangan."))
+                }
+            } finally {
+                _isSubmitting.value = false
             }
         }
     }
+}
+
+class PetugasViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = AppDatabase.getInstance(application)
+    private val core = PetugasViewModelCore(
+        userRepository = UserRepository(db.userDao()),
+        wasteRepository = WasteRepository(db.wasteDao()),
+        pickupRepository = PickupRepository(db.pickupDao()),
+        authManager = AuthManager.getInstance(application),
+        scope = viewModelScope
+    )
+
+    val currentCourier: StateFlow<User?> = core.currentCourier
+    val wasteCatalog: StateFlow<List<WasteItem>> = core.wasteCatalog
+    val filterTab: StateFlow<String> = core.filterTab
+    val isRefreshing: StateFlow<Boolean> = core.isRefreshing
+    val isSubmitting: StateFlow<Boolean> = core.isSubmitting
+    val isOffline: StateFlow<Boolean> = core.isOffline
+    val syncError: StateFlow<String?> = core.syncError
+    val allPickups: StateFlow<List<PickupRequest>> = core.allPickups
+    val filteredPickups: StateFlow<List<PickupRequest>> = core.filteredPickups
+
+    fun setFilterTab(tab: String) = core.setFilterTab(tab)
+
+    fun refreshData() = core.refreshData()
+
+    fun assignPickupToMe(
+        pickup: PickupRequest,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) = core.assignPickupToMe(pickup, onSuccess, onError)
+
+    fun completeWeighingValidation(
+        pickup: PickupRequest,
+        items: List<CompletePickupItemParam>,
+        onSuccess: (CompletePickupRpcResponse) -> Unit,
+        onError: (String) -> Unit
+    ) = core.completeWeighingValidation(pickup, items, onSuccess, onError)
 }

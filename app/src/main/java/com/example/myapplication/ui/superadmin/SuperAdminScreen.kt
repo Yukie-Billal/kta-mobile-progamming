@@ -89,10 +89,11 @@ fun SuperAdminScreen(
     val rwUnits by viewModel.rwUnits.collectAsState()
     val auditLogs by viewModel.auditLogs.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isSubmitting by viewModel.isSubmitting.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(currentAdmin?.id) { mutableIntStateOf(0) }
     var selectedUserForRoleChange by remember { mutableStateOf<User?>(null) }
     var showAddRwDialog by remember { mutableStateOf(false) }
 
@@ -270,7 +271,8 @@ fun SuperAdminScreen(
     if (selectedUserForRoleChange != null) {
         ChangeRoleDialog(
             user = selectedUserForRoleChange!!,
-            onDismiss = { selectedUserForRoleChange = null },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) selectedUserForRoleChange = null },
             onSubmit = { newRole ->
                 viewModel.updateUserRole(
                     userId = selectedUserForRoleChange!!.id,
@@ -289,7 +291,8 @@ fun SuperAdminScreen(
 
     if (showAddRwDialog) {
         AddRwUnitDialog(
-            onDismiss = { showAddRwDialog = false },
+            isSubmitting = isSubmitting,
+            onDismiss = { if (!isSubmitting) showAddRwDialog = false },
             onSubmit = { code, rwName, kelurahan, kecamatan, city, assignedCourier ->
                 viewModel.addRwUnit(
                     code = code,

@@ -16,6 +16,7 @@ import com.example.myapplication.data.repository.MutationRepository
 import com.example.myapplication.data.repository.PickupRepository
 import com.example.myapplication.data.repository.UserRepository
 import com.example.myapplication.data.repository.WasteRepository
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,33 +29,32 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class WargaViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val db = AppDatabase.getInstance(application)
-    private val userRepository = UserRepository(db.userDao())
-    private val wasteRepository = WasteRepository(db.wasteDao())
-    private val pickupRepository = PickupRepository(db.pickupDao())
-    private val mutationRepository = MutationRepository(db.mutationDao())
-    private val authManager = AuthManager.getInstance(application)
-
+internal class WargaViewModelCore(
+    private val userRepository: UserRepository,
+    private val wasteRepository: WasteRepository,
+    private val pickupRepository: PickupRepository,
+    private val mutationRepository: MutationRepository,
+    private val authManager: AuthManager,
+    private val scope: CoroutineScope
+) {
     val currentUser: StateFlow<User?> = authManager.currentUser.flatMapLatest { user ->
         if (user != null) {
             userRepository.getUserById(user.id).map { dbUser -> dbUser ?: user }
         } else {
             flowOf(null)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authManager.currentUser.value)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), authManager.currentUser.value)
 
     val wasteCatalog: StateFlow<List<WasteItem>> = wasteRepository.getAllWasteItems()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val myPickups: StateFlow<List<PickupRequest>> = currentUser.flatMapLatest { user ->
         if (user != null) pickupRepository.getPickupsByResident(user.id) else flowOf(emptyList())
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val myMutations: StateFlow<List<Mutation>> = currentUser.flatMapLatest { user ->
         if (user != null) mutationRepository.getMutationsByUser(user.id) else flowOf(emptyList())
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _selectedCategory = MutableStateFlow("Semua")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
@@ -62,11 +62,31 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _isSubmitting = MutableStateFlow(false)
+    val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
+
+    private var lastObservedUserId: String? = authManager.currentUser.value?.id
+
+    init {
+        scope.launch {
+            authManager.currentUser.collect { user ->
+                val newId = user?.id
+                if (newId != lastObservedUserId) {
+                    lastObservedUserId = newId
+                    _selectedCategory.value = "Semua"
+                    _isOffline.value = false
+                    _syncError.value = null
+                    _isSubmitting.value = false
+                }
+            }
+        }
+    }
 
     fun setSelectedCategory(category: String) {
         _selectedCategory.value = category
@@ -74,11 +94,15 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshData() {
         val user = authManager.currentUser.value ?: return
-        viewModelScope.launch {
+        scope.launch {
             _isRefreshing.value = true
             _syncError.value = null
+            val profileResult = userRepository.syncCurrentUserProfile(user.id, user.email)
+            profileResult.onSuccess { syncedUser ->
+                authManager.onProfileSynced(syncedUser)
+            }
             val results = listOf(
-                userRepository.syncCurrentUserProfile(user.id, user.email),
+                profileResult,
                 wasteRepository.syncWithSupabase(),
                 pickupRepository.syncWithSupabase(wargaIdFilter = user.id),
                 mutationRepository.syncWithSupabase(wargaIdFilter = user.id)
@@ -104,23 +128,35 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
-        val user = currentUser.value ?: return
-        viewModelScope.launch {
-            val result = pickupRepository.createPickupRequest(
-                wargaId = user.id,
-                pickupAddress = user.address,
-                wasteSummary = wasteSummary,
-                estimatedWeightKg = estimatedWeightKg,
-                scheduledAtIso = scheduledAtIso,
-                timeSlot = timeSlot,
-                notes = notes
-            )
-            result.onSuccess {
-                _isOffline.value = false
-                onSuccess()
-            }.onFailure { err ->
-                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengirim permintaan penjemputan."))
+        if (_isSubmitting.value) return
+        val user = currentUser.value ?: authManager.currentUser.value ?: return
+        _isSubmitting.value = true
+        scope.launch {
+            try {
+                val result = pickupRepository.createPickupRequest(
+                    wargaId = user.id,
+                    pickupAddress = user.address,
+                    wasteSummary = wasteSummary,
+                    estimatedWeightKg = estimatedWeightKg,
+                    scheduledAtIso = scheduledAtIso,
+                    timeSlot = timeSlot,
+                    notes = notes
+                )
+                result.onSuccess {
+                    if (pickupRepository.lastSyncStale) {
+                        _isOffline.value = true
+                        _syncError.value = "Data tersimpan, namun sinkronisasi tampilan tertunda."
+                    } else {
+                        _isOffline.value = false
+                        _syncError.value = null
+                    }
+                    onSuccess()
+                }.onFailure { err ->
+                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengirim permintaan penjemputan."))
+                }
+            } finally {
+                _isSubmitting.value = false
             }
         }
     }
@@ -131,7 +167,8 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
-        val user = currentUser.value ?: return
+        if (_isSubmitting.value) return
+        val user = currentUser.value ?: authManager.currentUser.value ?: return
         val pendingWithdrawalTotal = myMutations.value
             .filter { it.type == MutationType.TARIK_SALDO && it.status == MutationStatus.PENDING }
             .sumOf { it.amount }
@@ -146,19 +183,74 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        viewModelScope.launch {
-            val result = mutationRepository.requestWithdrawal(
-                amount = amount,
-                destination = accountDetails,
-                wargaId = user.id
-            )
-            result.onSuccess {
-                _isOffline.value = false
-                onSuccess()
-            }.onFailure { err ->
-                _isOffline.value = SupabaseErrorParser.isNetworkError(err)
-                onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengajukan penarikan saldo."))
+        _isSubmitting.value = true
+        scope.launch {
+            try {
+                val result = mutationRepository.requestWithdrawal(
+                    amount = amount,
+                    destination = accountDetails,
+                    wargaId = user.id
+                )
+                result.onSuccess {
+                    if (mutationRepository.lastSyncStale) {
+                        _isOffline.value = true
+                        _syncError.value = "Penarikan diajukan, namun sinkronisasi tampilan tertunda."
+                    } else {
+                        _isOffline.value = false
+                        _syncError.value = null
+                    }
+                    onSuccess()
+                }.onFailure { err ->
+                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                    onError(SupabaseErrorParser.parseErrorMessage(err, "Gagal mengajukan penarikan saldo."))
+                }
+            } finally {
+                _isSubmitting.value = false
             }
         }
     }
+}
+
+class WargaViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = AppDatabase.getInstance(application)
+    private val core = WargaViewModelCore(
+        userRepository = UserRepository(db.userDao()),
+        wasteRepository = WasteRepository(db.wasteDao()),
+        pickupRepository = PickupRepository(db.pickupDao()),
+        mutationRepository = MutationRepository(db.mutationDao()),
+        authManager = AuthManager.getInstance(application),
+        scope = viewModelScope
+    )
+
+    val currentUser: StateFlow<User?> = core.currentUser
+    val wasteCatalog: StateFlow<List<WasteItem>> = core.wasteCatalog
+    val myPickups: StateFlow<List<PickupRequest>> = core.myPickups
+    val myMutations: StateFlow<List<Mutation>> = core.myMutations
+    val selectedCategory: StateFlow<String> = core.selectedCategory
+    val isRefreshing: StateFlow<Boolean> = core.isRefreshing
+    val isSubmitting: StateFlow<Boolean> = core.isSubmitting
+    val isOffline: StateFlow<Boolean> = core.isOffline
+    val syncError: StateFlow<String?> = core.syncError
+
+    fun setSelectedCategory(category: String) = core.setSelectedCategory(category)
+
+    fun refreshData() = core.refreshData()
+
+    fun submitPickupRequest(
+        wasteSummary: String,
+        estimatedWeightKg: Double,
+        scheduledAtIso: String,
+        timeSlot: String,
+        notes: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) = core.submitPickupRequest(wasteSummary, estimatedWeightKg, scheduledAtIso, timeSlot, notes, onSuccess, onError)
+
+    fun requestWithdrawal(
+        amount: Double,
+        accountDetails: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) = core.requestWithdrawal(amount, accountDetails, onSuccess, onError)
 }
