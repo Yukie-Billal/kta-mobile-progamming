@@ -16,7 +16,6 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Headers
-import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Query
@@ -132,16 +131,6 @@ data class PickupRequestDto(
     @Json(name = "petugas") val petugas: ProfileEmbedDto? = null
 )
 
-data class PickupItemDto(
-    @Json(name = "id") val id: String? = null,
-    @Json(name = "pickup_id") val pickupId: String,
-    @Json(name = "waste_category_id") val wasteCategoryId: String,
-    @Json(name = "estimated_weight_kg") val estimatedWeightKg: Double = 0.0,
-    @Json(name = "actual_weight_kg") val actualWeightKg: Double = 0.0,
-    @Json(name = "locked_price_per_kg") val lockedPricePerKg: Double,
-    @Json(name = "subtotal_rp") val subtotalRp: Double? = null
-)
-
 data class SavingsLedgerDto(
     @Json(name = "id") val id: String? = null,
     @Json(name = "warga_id") val wargaId: String,
@@ -168,18 +157,6 @@ data class WithdrawalRequestDto(
     @Json(name = "rejection_reason") val rejectionReason: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "warga") val warga: ProfileEmbedDto? = null
-)
-
-data class FactoryShipmentDto(
-    @Json(name = "id") val id: String? = null,
-    @Json(name = "waste_category_id") val wasteCategoryId: String,
-    @Json(name = "weight_kg") val weightKg: Double,
-    @Json(name = "unit_price_rp") val unitPriceRp: Double,
-    @Json(name = "total_revenue_rp") val totalRevenueRp: Double? = null,
-    @Json(name = "destination") val destination: String,
-    @Json(name = "notes") val notes: String? = null,
-    @Json(name = "shipped_by") val shippedBy: String,
-    @Json(name = "shipped_at") val shippedAt: String? = null
 )
 
 data class AuditLogDto(
@@ -310,13 +287,6 @@ interface SupabaseApiService {
     @GET("rest/v1/profiles?select=*,rw_units(code,name)&role=eq.petugas&order=full_name.asc")
     suspend fun getCouriers(): List<ProfileDto>
 
-    @PATCH("rest/v1/profiles")
-    @Headers("Prefer: return=representation")
-    suspend fun updateProfile(
-        @Query("id") idQuery: String,
-        @Body profile: Map<String, @JvmSuppressWildcards Any?>
-    ): List<ProfileDto>
-
     // Waste Categories
     @GET("rest/v1/waste_categories?select=*&order=name.asc")
     suspend fun getWasteCategories(): List<WasteCategoryDto>
@@ -331,10 +301,6 @@ interface SupabaseApiService {
     @POST("rest/v1/pickup_requests")
     @Headers("Prefer: return=representation")
     suspend fun createPickupRequest(@Body request: Map<String, @JvmSuppressWildcards Any?>): List<PickupRequestDto>
-
-    // Pickup Items
-    @GET("rest/v1/pickup_items?select=*")
-    suspend fun getPickupItems(@Query("pickup_id") pickupIdQuery: String): List<PickupItemDto>
 
     // Savings Ledger (read-only from client; writes happen via trigger & RPC)
     @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
@@ -363,10 +329,6 @@ interface SupabaseApiService {
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0
     ): List<WithdrawalRequestDto>
-
-    // Factory Shipments
-    @GET("rest/v1/factory_shipments?select=*&order=shipped_at.desc")
-    suspend fun getFactoryShipments(): List<FactoryShipmentDto>
 
     // Audit Logs (super_admin read-only)
     @GET("rest/v1/audit_logs?select=*&order=created_at.desc")

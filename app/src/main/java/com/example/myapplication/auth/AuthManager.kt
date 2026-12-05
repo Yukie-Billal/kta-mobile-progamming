@@ -324,9 +324,9 @@ class AuthManager internal constructor(
                 }
                 return@launch
             }
-            if (passwordInput.length < 6) {
+            if (passwordInput.length < MIN_PASSWORD_LENGTH) {
                 withContext(mainDispatcher) {
-                    onResult(false, "Kata sandi minimal 6 karakter!")
+                    onResult(false, "Kata sandi minimal $MIN_PASSWORD_LENGTH karakter!")
                 }
                 return@launch
             }
@@ -656,6 +656,7 @@ class AuthManager internal constructor(
     }
 
     companion object {
+        private const val MIN_PASSWORD_LENGTH = 8
         private const val MAX_LOGIN_ATTEMPTS = 5
         private const val LOCKOUT_DURATION_MS = 30_000L
 

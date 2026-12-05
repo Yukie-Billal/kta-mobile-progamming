@@ -435,7 +435,7 @@ private fun LoginView(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = "Email Terdaftar",
+                        text = "Email",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -543,8 +543,8 @@ private fun LoginView(
                                 errorMessage = "Gunakan alamat email terdaftar (login nomor HP belum didukung)."
                                 return@Button
                             }
-                            if (passwordInput.length < 6) {
-                                errorMessage = "Kata sandi minimal 6 karakter!"
+                            if (passwordInput.length < 8) {
+                                errorMessage = "Kata sandi minimal 8 karakter!"
                                 return@Button
                             }
                             onLoginSubmit(cleanEmail, passwordInput) { err ->

@@ -18,7 +18,9 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
 > - Panduan setup & bootstrap `super_admin`: [docs/bootstrap.md](docs/bootstrap.md)
 > - Konfigurasi OTP Lupa Kata Sandi: [docs/forgot-password.md](docs/forgot-password.md)
 > - Diagram skema database (ERD): [docs/erd.md](docs/erd.md)
+> - Catatan audit & hasil verifikasi: [docs/audit-notes.md](docs/audit-notes.md)
 > - Skrip audit RLS/trigger/constraint: [supabase/audit.sql](supabase/audit.sql)
+> - Skrip uji RLS/RPC (staging): [supabase/tests/rls_scenarios.sql](supabase/tests/rls_scenarios.sql)
 > - Seed master data manual: [supabase/seed.sql](supabase/seed.sql)
 
 ### 🗄️ PostgreSQL Database Schema & Security
@@ -31,6 +33,16 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
 7. **`factory_shipments` & `warehouse_inventory_logs`**: Pencatatan pengiriman stok ke pabrik (`ship_to_factory`) dan histori pergerakan stok gudang.
 8. **`audit_logs`**: Log audit *append-only* yang hanya dapat dibaca oleh `super_admin`.
 9. **SQL Trigger (`trg_on_pickup_completed`)**: Menghitung total berat & rupiah dari `pickup_items`, mengunci baris profil warga (`FOR UPDATE`), mengkredit saldo & `total_waste_kg`, mencatat `savings_ledger`, menambah stok `waste_categories` + `warehouse_inventory_logs`, serta merekam `audit_logs`.
+10. **Security Hardening (`004_security_hardening.sql`)**:
+    - Menutup hak `UPDATE` langsung client ke `pickup_requests`; pembatalan hanya melalui RPC `cancel_pickup` dan penugasan/penyelesaian melalui `assign_courier`/`complete_pickup`.
+    - Membatasi kolom `INSERT` `pickup_requests` dan mewajibkan role `warga`, memiliki `rw_unit_id`, serta batas maksimal 3 penjemputan terbuka (`pending`/`assigned`/`in_progress`).
+    - Mengunci `profiles.rw_unit_id` dari `UPDATE` langsung client; perubahan RW warga hanya lewat RPC `set_my_rw_unit` (saat tidak ada penjemputan terbuka) dan perubahan oleh `super_admin` lewat `admin_set_user_rw`.
+    - Pemisahan tugas penarikan saldo: hanya `warga` yang dapat memanggil `request_withdrawal`, dan `admin`/`super_admin` dilarang menyetujui/menolak pengajuan miliknya sendiri di `decide_withdrawal`.
+    - Mencabut hak `EXECUTE` seluruh fungsi `public` dari `anon` (termasuk `ALTER DEFAULT PRIVILEGES`).
+
+### ⚠️ Known Limitations (Sengaja Didokumentasikan)
+- **[S6] Visibilitas kolom `waste_categories`**: Karena seluruh pengguna yang login berbagi satu role PostgreSQL `authenticated`, hak `SELECT` per kolom di tabel `waste_categories` tidak membedakan `warga`/`petugas` vs `admin`. Kolom `factory_price_per_kg` dan `current_stock_kg` tetap dapat dibaca melalui PostgREST oleh role `authenticated`. Mitigasi penuh membutuhkan RPC `get_waste_catalog()` (`SECURITY DEFINER`) dengan pembatasan akses tabel langsung.
+- **Status `in_progress`**: Alur UI petugas saat ini langsung menyelesaikan penjemputan dari `assigned` → `completed` melalui `complete_pickup` tanpa tombol `start_pickup` terpisah, namun mapper Kotlin tetap mendukung status `in_progress` untuk kompatibilitas backend.
 
 ---
 
@@ -70,7 +82,16 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
    ```bash
    ./gradlew :app:testDebugUnitTest
    ```
-3. Build Debug APK:
+3. Jalankan Android Lint:
+   ```bash
+   ./gradlew :app:lintDebug
+   ```
+4. Build Debug APK:
    ```bash
    ./gradlew :app:assembleDebug
+   ```
+5. (Staging DB) Verifikasi skenario RLS & RPC setelah menjalankan migrasi `001`–`004`:
+   ```bash
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_scenarios.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/audit.sql
    ```

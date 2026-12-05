@@ -36,6 +36,10 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --no-daemon --console=plain
 
+      - name: Run Android Lint (non-blocking)
+        continue-on-error: true
+        run: ./gradlew lintDebug --no-daemon --console=plain
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon --console=plain
 
