@@ -85,3 +85,7 @@ FROM public.profiles p
 WHERE NOT EXISTS (
     SELECT 1 FROM auth.users u WHERE u.id = p.id
 );
+
+\echo '=== 9. EXECUTE FUNGSI UNTUK anon (HARUS KOSONG) ==='
+SELECT routine_name, grantee FROM information_schema.routine_privileges
+WHERE routine_schema = 'public' AND grantee = 'anon' AND privilege_type = 'EXECUTE';

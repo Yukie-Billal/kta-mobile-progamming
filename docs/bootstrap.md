@@ -38,6 +38,7 @@ Jalankan seluruh file di `supabase/migrations/` secara berurutan (semua skrip be
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/001_base_schema.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/002_schema_hardening.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/003_rls_and_rpcs.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/004_security_hardening.sql
 ```
 
 ## 4. Isi Master Data Awal (Unit RW & Kategori Sampah)
@@ -66,5 +67,9 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
 - Jalankan audit skema & RLS:
   ```bash
   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/audit.sql
+  ```
+- (Khusus database **staging**) jalankan skenario uji RLS & RPC:
+  ```bash
+  psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_scenarios.sql
   ```
 - **Penting**: Setelah seluruh setup dan pengujian selesai, segera lakukan **rotasi password database, anon/publishable key, dan service-role key** melalui Supabase Dashboard.
