@@ -102,3 +102,52 @@ Dijalankan setelah perubahan terakhir pada Fase 5 menggunakan JDK 21 (`Android S
 - [ ] **7. Admin**: ubah harga (pickup lama tidak berubah, penimbangan baru memakai harga terbaru), sesuaikan stok, kirim ke pabrik melebihi stok → ditolak.
 - [ ] **8. Super Admin**: ubah role Petugas P → UI Petugas P berpindah dashboard saat refresh; turunkan `super_admin` terakhir → ditolak; tambah RW dengan kode duplikat → pesan jelas; audit log memuat seluruh aksi & tombol `"Muat lebih banyak"` berfungsi.
 - [ ] **9. Offline**: matikan internet → banner Mode Offline + data cache tampil; aksi tulis memberi pesan jaringan; nyalakan internet → refresh normal.
+
+---
+
+## 5. Round 2
+
+### Perubahan yang Diterapkan
+
+1. **Perbaikan #1 (P1) — Antrean Penarikan Admin Lengkap & Pagination Mutasi Warga**
+   - **`SupabaseClient.kt`**: menambahkan `getPendingWithdrawals()` dan `getPendingWithdrawalsByWarga(...)` tanpa `limit`/`offset` dengan filter `status=eq.pending` dan relasi `warga:profiles!...` yang sama dengan `getWithdrawalRequests`.
+   - **`MutationRepository.kt`**:
+     - Pada `syncWithSupabase(...)` mode `!append` (halaman pertama), turut mengambil daftar `pending` via endpoint baru dan menggabungkannya ke `withdrawalDtos` dengan `distinctBy { it.id }` sebelum `mutationDao.replaceAll(...)`, sehingga pengajuan `pending` yang lebih lama dari 50 baris terbaru tidak terhapus dari Room.
+     - Menambahkan `lastSyncHasMore` (berdasarkan `ledgerDtos.size >= limit || pagedWithdrawalDtos.size >= limit`) serta `loadMoreMutations(wargaId, page, pageSize = 50)` yang menghitung `offset = page * pageSize`, menyisipkan data lewat `mutationDao.insertMutations(...)` (*append*), dan mengembalikan `Result<Boolean>` apakah masih ada halaman berikutnya.
+   - **`WargaViewModel.kt` & `WargaScreen.kt`**: menambahkan state paginasi (`_mutationPage`, `hasMoreMutations`, `isLoadingMoreMutations`, `loadMoreMutations()` dengan guard *double-call*) dan tombol `"Muat lebih banyak"` / `"Memuat riwayat berikutnya..."` pada `WargaMutationsTab`. `AdminGudangViewModel.pendingWithdrawals` tetap membaca dari Room karena sumbernya kini lengkap.
+
+2. **Perbaikan #2 (P1) — Logout Lokal Per Perangkat**
+   - **`SupabaseClient.kt`**: mengubah anotasi endpoint `logoutAuth` dari `@POST("auth/v1/logout")` menjadi `@POST("auth/v1/logout?scope=local")` agar logout di satu perangkat tidak mencabut *refresh token* sesi di perangkat lain.
+   - **`AuthManager.kt`**: alur `logout()` tidak diubah (state lokal dibersihkan terlebih dahulu, panggilan server *best-effort*, `logoutJob` di-*join* sebelum login berikutnya). Pengecualian *authenticator* untuk jalur `/auth/v1/` tetap berlaku untuk `/auth/v1/logout?scope=local`.
+
+### Test yang Ditambah / Diperbarui
+- **`RepositoryBestEffortSyncTest.kt`**:
+  - Menambah 3 test baru: `adminSync_keepsPendingWithdrawalsOlderThanFirstPage`, `wargaSync_mergesPendingWithoutDuplicate`, dan `loadMoreMutations_appendsAndReportsHasMore` (serta memperbarui `BestEffortMutationDao.insertMutations` agar *upsert* per `id` seperti Room).
+- **`WargaViewModelTest.kt`**:
+  - Menambah `loadMoreMutations_loadsNextPageAndGuardsDoubleCall` (serta memperbarui `TestWargaMutationDao.insertMutations` agar *upsert* per `id`).
+- **`SupabaseRpcUnitTest.kt`**:
+  - Menambah respons mock untuk panggilan endpoint pending pada `requestAndDecideWithdrawal_callsRpcsAndMergesPendingWithoutLedgerDuplication`.
+- **`AuthManagerRoleUnitTest.kt`**:
+  - Memperbarui assertion path pada `logout_callsServerLogoutEndpoint_clearsStateAndCache_andJoinsBeforeNextLogin` dari `"/auth/v1/logout"` menjadi `"/auth/v1/logout?scope=local"`.
+  - Menambah `logout_whenServerReturnsErrorOrNetworkFails_doesNotThrowAndClearsLocalState` yang menguji respons HTTP 401 (dengan `enableAuthenticator = true` untuk memverifikasi *token refresh callback* tidak terpanggil), HTTP 500, dan `IOException`.
+
+### Hasil Verifikasi Otomatis (Round 2)
+- `./gradlew :app:testDebugUnitTest`: **PASS** — **48 test selesai, 0 gagal, 0 error, 0 dilewati**:
+  - `AuthManagerRoleUnitTest`: 9 passed
+  - `AuthSecurityUnitTest`: 5 passed
+  - `ExampleUnitTest`: 1 passed
+  - `PasswordRecoveryUnitTest`: 5 passed
+  - `PetugasViewModelTest`: 3 passed
+  - `PhoneNormalizerTest`: 3 passed
+  - `RemoteMappersUnitTest`: 8 passed
+  - `RepositoryBestEffortSyncTest`: 7 passed
+  - `SupabaseRpcUnitTest`: 3 passed
+  - `WargaViewModelTest`: 4 passed
+- `./gradlew :app:assembleDebug`: **PASS**
+- `./gradlew :app:lintDebug`: **PASS**
+- Migrasi `001`–`004`: **tidak diubah** (`git diff --stat 0c52369..HEAD` hanya menyentuh berkas di `app/src/` dan `docs/audit-notes.md`).
+
+### Checklist Uji Manual Staging (Round 2)
+- [ ] **Antrean penarikan**: buat >50 baris `withdrawal_requests`, sisakan 1 yang `pending` paling lama → tampil di antrean Admin Gudang dan dapat disetujui.
+- [ ] **Riwayat Warga**: akun warga dengan >50 mutasi → tombol `"Muat lebih banyak"` memuat halaman lanjutan tanpa duplikasi.
+- [ ] **Logout lokal**: login akun sama di 2 perangkat/emulator, logout di perangkat A → perangkat B tetap login setelah *access token* di-refresh.
