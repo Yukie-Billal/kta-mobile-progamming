@@ -133,6 +133,8 @@ fun WargaScreen(
     val selectedCategory by viewModel.selectedCategory.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isSubmitting by viewModel.isSubmitting.collectAsState()
+    val hasMoreMutations by viewModel.hasMoreMutations.collectAsState()
+    val isLoadingMoreMutations by viewModel.isLoadingMoreMutations.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
 
@@ -296,6 +298,9 @@ fun WargaScreen(
                     )
                     3 -> WargaMutationsTab(
                         mutations = myMutations,
+                        hasMoreMutations = hasMoreMutations,
+                        isLoadingMore = isLoadingMoreMutations,
+                        onLoadMoreMutations = { viewModel.loadMoreMutations() },
                         onTarikSaldoClick = { showWithdrawalDialog = true }
                     )
                 }
@@ -944,6 +949,9 @@ private fun WargaPickupsTab(
 @Composable
 private fun WargaMutationsTab(
     mutations: List<Mutation>,
+    hasMoreMutations: Boolean,
+    isLoadingMore: Boolean,
+    onLoadMoreMutations: () -> Unit,
     onTarikSaldoClick: () -> Unit
 ) {
     LazyColumn(
@@ -1012,6 +1020,19 @@ private fun WargaMutationsTab(
 
         items(mutations) { mutation ->
             MutationItemCard(mutation = mutation)
+        }
+
+        if (hasMoreMutations) {
+            item {
+                OutlinedButton(
+                    onClick = onLoadMoreMutations,
+                    enabled = !isLoadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(if (isLoadingMore) "Memuat riwayat berikutnya..." else "Muat lebih banyak")
+                }
+            }
         }
     }
 }

@@ -72,6 +72,13 @@ internal class WargaViewModelCore(
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
 
+    private val _mutationPage = MutableStateFlow(0)
+    private val _hasMoreMutations = MutableStateFlow(false)
+    val hasMoreMutations: StateFlow<Boolean> = _hasMoreMutations.asStateFlow()
+
+    private val _isLoadingMoreMutations = MutableStateFlow(false)
+    val isLoadingMoreMutations: StateFlow<Boolean> = _isLoadingMoreMutations.asStateFlow()
+
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
@@ -90,6 +97,9 @@ internal class WargaViewModelCore(
                     _isOffline.value = false
                     _syncError.value = null
                     _isSubmitting.value = false
+                    _mutationPage.value = 0
+                    _hasMoreMutations.value = false
+                    _isLoadingMoreMutations.value = false
                 }
             }
         }
@@ -104,16 +114,26 @@ internal class WargaViewModelCore(
         scope.launch {
             _isRefreshing.value = true
             _syncError.value = null
+            _mutationPage.value = 0
             val profileResult = userRepository.syncCurrentUserProfile(user.id, user.email)
             profileResult.onSuccess { syncedUser ->
                 authManager.onProfileSynced(syncedUser)
+            }
+            val mutationResult = mutationRepository.syncWithSupabase(
+                wargaIdFilter = user.id,
+                limit = MUTATION_PAGE_SIZE,
+                offset = 0,
+                append = false
+            )
+            mutationResult.onSuccess {
+                _hasMoreMutations.value = mutationRepository.lastSyncHasMore
             }
             val results = listOf(
                 profileResult,
                 rwUnitRepository.syncWithSupabase(),
                 wasteRepository.syncWithSupabase(),
                 pickupRepository.syncWithSupabase(wargaIdFilter = user.id),
-                mutationRepository.syncWithSupabase(wargaIdFilter = user.id)
+                mutationResult
             )
             val firstFailure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
             if (firstFailure != null) {
@@ -124,6 +144,32 @@ internal class WargaViewModelCore(
                 _syncError.value = null
             }
             _isRefreshing.value = false
+        }
+    }
+
+    fun loadMoreMutations() {
+        if (_isLoadingMoreMutations.value || !_hasMoreMutations.value) return
+        val user = authManager.currentUser.value ?: return
+        _isLoadingMoreMutations.value = true
+        scope.launch {
+            try {
+                val nextPage = _mutationPage.value + 1
+                mutationRepository.loadMoreMutations(
+                    wargaId = user.id,
+                    page = nextPage,
+                    pageSize = MUTATION_PAGE_SIZE
+                ).onSuccess { hasMore ->
+                    _mutationPage.value = nextPage
+                    _hasMoreMutations.value = hasMore
+                    _isOffline.value = false
+                    _syncError.value = null
+                }.onFailure { err ->
+                    _isOffline.value = SupabaseErrorParser.isNetworkError(err)
+                    _syncError.value = SupabaseErrorParser.parseErrorMessage(err)
+                }
+            } finally {
+                _isLoadingMoreMutations.value = false
+            }
         }
     }
 
@@ -270,6 +316,8 @@ internal class WargaViewModelCore(
                         _isOffline.value = true
                         _syncError.value = "Penarikan diajukan, namun sinkronisasi tampilan tertunda."
                     } else {
+                        _mutationPage.value = 0
+                        _hasMoreMutations.value = mutationRepository.lastSyncHasMore
                         _isOffline.value = false
                         _syncError.value = null
                     }
@@ -282,6 +330,10 @@ internal class WargaViewModelCore(
                 _isSubmitting.value = false
             }
         }
+    }
+
+    companion object {
+        const val MUTATION_PAGE_SIZE = 50
     }
 }
 
@@ -306,12 +358,16 @@ class WargaViewModel(application: Application) : AndroidViewModel(application) {
     val selectedCategory: StateFlow<String> = core.selectedCategory
     val isRefreshing: StateFlow<Boolean> = core.isRefreshing
     val isSubmitting: StateFlow<Boolean> = core.isSubmitting
+    val hasMoreMutations: StateFlow<Boolean> = core.hasMoreMutations
+    val isLoadingMoreMutations: StateFlow<Boolean> = core.isLoadingMoreMutations
     val isOffline: StateFlow<Boolean> = core.isOffline
     val syncError: StateFlow<String?> = core.syncError
 
     fun setSelectedCategory(category: String) = core.setSelectedCategory(category)
 
     fun refreshData() = core.refreshData()
+
+    fun loadMoreMutations() = core.loadMoreMutations()
 
     fun submitPickupRequest(
         wasteSummary: String,

@@ -24,10 +24,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -135,6 +139,118 @@ class RepositoryBestEffortSyncTest {
         assertTrue(rwRepo.addRwUnit("rw_99", "RW 99", "Dago", "Coblong", "Kota Bandung", "").isSuccess)
         assertTrue(rwRepo.lastSyncStale)
     }
+
+    @Test
+    fun adminSync_keepsPendingWithdrawalsOlderThanFirstPage() = runTest {
+        val dao = BestEffortMutationDao()
+        val repo = MutationRepository(dao, api)
+
+        val pagedWithdrawalsJson = (1..50).joinToString(prefix = "[", postfix = "]") { idx ->
+            val status = if (idx % 2 == 0) "approved" else "rejected"
+            """{"id":"wd-$idx","warga_id":"w-$idx","amount_rp":20000.0,"destination":"BCA $idx","status":"$status","created_at":"2026-12-06T10:00:00Z"}"""
+        }
+        val oldPendingJson =
+            """[{"id":"wd-old-pending","warga_id":"w-99","amount_rp":75000.0,"destination":"BRI 99","status":"pending","created_at":"2026-11-01T08:00:00Z"}]"""
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("/rest/v1/savings_ledger") ->
+                        MockResponse().setResponseCode(200).setBody("[]")
+                    path.contains("/rest/v1/withdrawal_requests") && path.contains("status=eq.pending") ->
+                        MockResponse().setResponseCode(200).setBody(oldPendingJson)
+                    path.contains("/rest/v1/withdrawal_requests") ->
+                        MockResponse().setResponseCode(200).setBody(pagedWithdrawalsJson)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val syncResult = repo.syncWithSupabase()
+        assertTrue(syncResult.isSuccess)
+        val pendingInRoom = dao.items.value.filter { it.status == MutationStatus.PENDING }
+        assertEquals(1, pendingInRoom.size)
+        assertEquals("wd-old-pending", pendingInRoom.first().withdrawalId)
+    }
+
+    @Test
+    fun wargaSync_mergesPendingWithoutDuplicate() = runTest {
+        val dao = BestEffortMutationDao()
+        val repo = MutationRepository(dao, api)
+
+        val pendingItem =
+            """{"id":"wd-dup","warga_id":"w-1","amount_rp":50000.0,"destination":"BCA 1","status":"pending","created_at":"2026-12-06T12:00:00Z"}"""
+        val rejectedItem =
+            """{"id":"wd-rej","warga_id":"w-1","amount_rp":30000.0,"destination":"BCA 1","status":"rejected","created_at":"2026-12-05T12:00:00Z"}"""
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("/rest/v1/savings_ledger") ->
+                        MockResponse().setResponseCode(200).setBody("[]")
+                    path.contains("/rest/v1/withdrawal_requests") && path.contains("status=eq.pending") ->
+                        MockResponse().setResponseCode(200).setBody("[$pendingItem]")
+                    path.contains("/rest/v1/withdrawal_requests") ->
+                        MockResponse().setResponseCode(200).setBody("[$pendingItem,$rejectedItem]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val syncResult = repo.syncWithSupabase(wargaIdFilter = "w-1")
+        assertTrue(syncResult.isSuccess)
+        assertEquals(2, dao.items.value.size)
+        assertEquals(1, dao.items.value.count { it.withdrawalId == "wd-dup" })
+    }
+
+    @Test
+    fun loadMoreMutations_appendsAndReportsHasMore() = runTest {
+        val dao = BestEffortMutationDao()
+        val repo = MutationRepository(dao, api)
+
+        val page0Ledger = (1..2).joinToString(prefix = "[", postfix = "]") { idx ->
+            """{"id":"led-0-$idx","warga_id":"w-1","tx_type":"credit","amount_rp":10000.0,"balance_before_rp":0.0,"balance_after_rp":10000.0,"description":"Setor 0-$idx","created_at":"2026-12-06T12:0${idx}:00Z"}"""
+        }
+        val page1Ledger = (1..2).joinToString(prefix = "[", postfix = "]") { idx ->
+            """{"id":"led-1-$idx","warga_id":"w-1","tx_type":"credit","amount_rp":10000.0,"balance_before_rp":0.0,"balance_after_rp":10000.0,"description":"Setor 1-$idx","created_at":"2026-12-05T12:0${idx}:00Z"}"""
+        }
+        val page2Ledger =
+            """[{"id":"led-2-1","warga_id":"w-1","tx_type":"credit","amount_rp":10000.0,"balance_before_rp":0.0,"balance_after_rp":10000.0,"description":"Setor 2-1","created_at":"2026-12-04T12:00:00Z"}]"""
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val offset = request.requestUrl?.queryParameter("offset")
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("/rest/v1/savings_ledger") && offset == "0" ->
+                        MockResponse().setResponseCode(200).setBody(page0Ledger)
+                    path.contains("/rest/v1/savings_ledger") && offset == "2" ->
+                        MockResponse().setResponseCode(200).setBody(page1Ledger)
+                    path.contains("/rest/v1/savings_ledger") && offset == "4" ->
+                        MockResponse().setResponseCode(200).setBody(page2Ledger)
+                    path.contains("/rest/v1/withdrawal_requests") ->
+                        MockResponse().setResponseCode(200).setBody("[]")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        assertTrue(repo.syncWithSupabase(wargaIdFilter = "w-1", limit = 2, offset = 0).isSuccess)
+        assertTrue(repo.lastSyncHasMore)
+        assertEquals(2, dao.items.value.size)
+
+        val page1Res = repo.loadMoreMutations(wargaId = "w-1", page = 1, pageSize = 2)
+        assertEquals(Result.success(true), page1Res)
+        assertEquals(4, dao.items.value.size)
+        assertTrue(dao.items.value.any { it.id == "led-0-1" })
+        assertTrue(dao.items.value.any { it.id == "led-1-2" })
+
+        val page2Res = repo.loadMoreMutations(wargaId = "w-1", page = 2, pageSize = 2)
+        assertEquals(Result.success(false), page2Res)
+        assertEquals(5, dao.items.value.size)
+    }
 }
 
 private class BestEffortMutationDao : MutationDao {
@@ -144,7 +260,11 @@ private class BestEffortMutationDao : MutationDao {
         items.map { list -> list.filter { it.userId == userId } }
     override fun getMutationsByStatus(status: MutationStatus): Flow<List<MutationEntity>> =
         items.map { list -> list.filter { it.status == status } }
-    override suspend fun insertMutations(mutations: List<MutationEntity>) { items.value = mutations }
+    override suspend fun insertMutations(mutations: List<MutationEntity>) {
+        val byId = items.value.associateBy { it.id }.toMutableMap()
+        mutations.forEach { byId[it.id] = it }
+        items.value = byId.values.sortedByDescending { it.timestamp }
+    }
     override suspend fun clearAll() { items.value = emptyList() }
 }
 

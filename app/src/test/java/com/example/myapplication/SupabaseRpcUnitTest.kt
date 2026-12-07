@@ -121,6 +121,11 @@ class SupabaseRpcUnitTest {
                 .setResponseCode(200)
                 .setBody("""[{"id":"wd-100","warga_id":"w-1","amount_rp":50000.0,"destination":"BCA: 999","status":"pending"}]""")
         )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"id":"wd-100","warga_id":"w-1","amount_rp":50000.0,"destination":"BCA: 999","status":"pending"}]""")
+        )
 
         val reqRes = repo.requestWithdrawal(50000.0, "BCA: 999", "w-1")
         assertTrue(reqRes.isSuccess)
@@ -132,6 +137,7 @@ class SupabaseRpcUnitTest {
         assertEquals("/rest/v1/rpc/request_withdrawal", rpcReq.path)
         server.takeRequest() // ledger GET
         server.takeRequest() // withdrawal_requests GET
+        server.takeRequest() // pending withdrawal_requests GET
 
         // Approve withdrawal: approved row in withdrawal_requests is skipped because debit is in savings_ledger
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"approved"}"""))
@@ -145,6 +151,7 @@ class SupabaseRpcUnitTest {
                 .setResponseCode(200)
                 .setBody("""[{"id":"wd-100","warga_id":"w-1","amount_rp":50000.0,"destination":"BCA: 999","status":"approved"}]""")
         )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
 
         val decideRes = repo.decideWithdrawal("wd-100", approve = true)
         assertTrue(decideRes.isSuccess)

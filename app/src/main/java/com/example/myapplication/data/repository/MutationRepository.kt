@@ -8,8 +8,10 @@ import com.example.myapplication.data.model.MutationStatus
 import com.example.myapplication.data.remote.DecideWithdrawalRpcRequest
 import com.example.myapplication.data.remote.RemoteMappers.toDomain
 import com.example.myapplication.data.remote.RequestWithdrawalRpcRequest
+import com.example.myapplication.data.remote.SavingsLedgerDto
 import com.example.myapplication.data.remote.SupabaseApiService
 import com.example.myapplication.data.remote.SupabaseClient
+import com.example.myapplication.data.remote.WithdrawalRequestDto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -21,6 +23,10 @@ class MutationRepository(
     var lastSyncStale: Boolean = false
         private set
 
+    @Volatile
+    var lastSyncHasMore: Boolean = false
+        private set
+
     fun getAllMutations(): Flow<List<Mutation>> =
         mutationDao.getAllMutations().map { entities -> entities.map { it.toDomainModel() } }
 
@@ -29,6 +35,19 @@ class MutationRepository(
 
     fun getMutationsByStatus(status: MutationStatus): Flow<List<Mutation>> =
         mutationDao.getMutationsByStatus(status).map { entities -> entities.map { it.toDomainModel() } }
+
+    private fun mergeMutations(
+        ledgerDtos: List<SavingsLedgerDto>,
+        withdrawalDtos: List<WithdrawalRequestDto>
+    ): List<Mutation> {
+        val ledgerMutations = ledgerDtos.map { it.toDomain() }
+        // Approved withdrawals already appear as 'debit' rows in savings_ledger
+        val pendingOrRejectedWithdrawals = withdrawalDtos
+            .filter { !it.status.equals("approved", ignoreCase = true) }
+            .map { it.toDomain() }
+        return (ledgerMutations + pendingOrRejectedWithdrawals)
+            .sortedByDescending { it.timestamp }
+    }
 
     suspend fun syncWithSupabase(
         wargaIdFilter: String? = null,
@@ -41,28 +60,50 @@ class MutationRepository(
         } else {
             api.getSavingsLedger(limit = limit, offset = offset)
         }
-        val withdrawalDtos = if (!wargaIdFilter.isNullOrBlank()) {
+        val pagedWithdrawalDtos = if (!wargaIdFilter.isNullOrBlank()) {
             api.getWithdrawalRequestsByWarga("eq.$wargaIdFilter", limit = limit, offset = offset)
         } else {
             api.getWithdrawalRequests(limit = limit, offset = offset)
         }
+        val withdrawalDtos = if (!append) {
+            val pendingDtos = if (!wargaIdFilter.isNullOrBlank()) {
+                api.getPendingWithdrawalsByWarga("eq.$wargaIdFilter")
+            } else {
+                api.getPendingWithdrawals()
+            }
+            (pagedWithdrawalDtos + pendingDtos).distinctBy { it.id }
+        } else {
+            pagedWithdrawalDtos
+        }
 
-        val ledgerMutations = ledgerDtos.map { it.toDomain() }
-        // Approved withdrawals already appear as 'debit' rows in savings_ledger
-        val pendingOrRejectedWithdrawals = withdrawalDtos
-            .filter { !it.status.equals("approved", ignoreCase = true) }
-            .map { it.toDomain() }
-
-        val merged = (ledgerMutations + pendingOrRejectedWithdrawals)
-            .sortedByDescending { it.timestamp }
+        val merged = mergeMutations(ledgerDtos, withdrawalDtos)
         val entities = merged.map { it.toEntity() }
         if (append) {
             mutationDao.insertMutations(entities)
         } else {
             mutationDao.replaceAll(entities)
+            lastSyncHasMore = ledgerDtos.size >= limit || pagedWithdrawalDtos.size >= limit
         }
         lastSyncStale = false
         merged
+    }
+
+    /** Muat halaman berikutnya riwayat mutasi. Return: apakah masih ada halaman lagi. */
+    suspend fun loadMoreMutations(
+        wargaId: String,
+        page: Int,
+        pageSize: Int = 50
+    ): Result<Boolean> = runCatching {
+        val offset = page * pageSize
+        val ledgerDtos = api.getSavingsLedgerByWarga("eq.$wargaId", limit = pageSize, offset = offset)
+        val withdrawalDtos = api.getWithdrawalRequestsByWarga("eq.$wargaId", limit = pageSize, offset = offset)
+
+        val merged = mergeMutations(ledgerDtos, withdrawalDtos)
+        if (merged.isNotEmpty()) {
+            mutationDao.insertMutations(merged.map { it.toEntity() })
+        }
+        lastSyncStale = false
+        ledgerDtos.size == pageSize || withdrawalDtos.size == pageSize
     }
 
     suspend fun requestWithdrawal(

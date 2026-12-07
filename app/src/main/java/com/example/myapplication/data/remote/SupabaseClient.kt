@@ -330,6 +330,12 @@ interface SupabaseApiService {
         @Query("offset") offset: Int = 0
     ): List<WithdrawalRequestDto>
 
+    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&status=eq.pending&order=created_at.desc")
+    suspend fun getPendingWithdrawals(): List<WithdrawalRequestDto>
+
+    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&status=eq.pending&order=created_at.desc")
+    suspend fun getPendingWithdrawalsByWarga(@Query("warga_id") wargaIdQuery: String): List<WithdrawalRequestDto>
+
     // Audit Logs (super_admin read-only)
     @GET("rest/v1/audit_logs?select=*&order=created_at.desc")
     suspend fun getAuditLogs(

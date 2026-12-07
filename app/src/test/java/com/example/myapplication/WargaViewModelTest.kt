@@ -255,6 +255,79 @@ class WargaViewModelTest {
         assertEquals("/rest/v1/rpc/cancel_pickup", req.path)
         assertTrue(req.body.readUtf8().contains("\"p_pickup_id\":\"p-99\""))
     }
+
+    @Test
+    fun loadMoreMutations_loadsNextPageAndGuardsDoubleCall() = runTest {
+        authManager.onProfileSynced(
+            User(
+                id = "w-1",
+                name = "Siti",
+                email = "siti@bsb.id",
+                phone = "+628123456789",
+                role = UserRole.WARGA,
+                rwUnitId = "rw-1",
+                address = "Jl. Sukajadi",
+                balance = 100000.0
+            )
+        )
+        val core = createCore()
+
+        val page0Ledger = (1..50).joinToString(prefix = "[", postfix = "]") { idx ->
+            val sec = idx.toString().padStart(2, '0')
+            """{"id":"led-0-$idx","warga_id":"w-1","tx_type":"credit","amount_rp":5000.0,"balance_before_rp":0.0,"balance_after_rp":5000.0,"description":"Setor 0-$idx","created_at":"2026-12-06T10:00:${sec}Z"}"""
+        }
+        val page1Ledger =
+            """[{"id":"led-1-1","warga_id":"w-1","tx_type":"credit","amount_rp":5000.0,"balance_before_rp":0.0,"balance_after_rp":5000.0,"description":"Setor 1-1","created_at":"2026-12-05T10:00:00Z"}]"""
+
+        val page1Started = CountDownLatch(1)
+        val allowPage1Response = CountDownLatch(1)
+        var page1Calls = 0
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val offset = request.requestUrl?.queryParameter("offset")
+                return when {
+                    path.contains("/rest/v1/profiles") ->
+                        MockResponse().setResponseCode(200).setBody("""[{"id":"w-1","full_name":"Siti","role":"warga","rw_unit_id":"rw-1","address":"Jl. Sukajadi","current_balance":100000.0}]""")
+                    path.contains("/rest/v1/savings_ledger") && offset == "0" ->
+                        MockResponse().setResponseCode(200).setBody(page0Ledger)
+                    path.contains("/rest/v1/savings_ledger") && offset == "50" -> {
+                        page1Calls++
+                        page1Started.countDown()
+                        allowPage1Response.await(5, TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(200).setBody(page1Ledger)
+                    }
+                    else -> MockResponse().setResponseCode(200).setBody("[]")
+                }
+            }
+        }
+
+        core.refreshData()
+        val deadline = System.currentTimeMillis() + 5000
+        while (core.isRefreshing.value && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(core.hasMoreMutations.value)
+        assertEquals(50, mutationDao.items.value.size)
+
+        core.loadMoreMutations()
+        assertTrue(page1Started.await(5, TimeUnit.SECONDS))
+        assertTrue(core.isLoadingMoreMutations.value)
+
+        // Second call while page 1 is still in-flight must be ignored
+        core.loadMoreMutations()
+
+        allowPage1Response.countDown()
+        val loadMoreDeadline = System.currentTimeMillis() + 5000
+        while (core.isLoadingMoreMutations.value && System.currentTimeMillis() < loadMoreDeadline) {
+            Thread.sleep(10)
+        }
+
+        assertEquals(1, page1Calls)
+        assertFalse(core.hasMoreMutations.value)
+        assertEquals(51, mutationDao.items.value.size)
+    }
 }
 
 private class DummyTokenStore : TokenStore {
@@ -303,7 +376,11 @@ private class TestWargaMutationDao : MutationDao {
     override fun getMutationsByUser(userId: String): Flow<List<MutationEntity>> =
         items.map { list -> list.filter { it.userId == userId } }
     override fun getMutationsByStatus(status: MutationStatus): Flow<List<MutationEntity>> = items
-    override suspend fun insertMutations(mutations: List<MutationEntity>) { items.value = mutations }
+    override suspend fun insertMutations(mutations: List<MutationEntity>) {
+        val byId = items.value.associateBy { it.id }.toMutableMap()
+        mutations.forEach { byId[it.id] = it }
+        items.value = byId.values.sortedByDescending { it.timestamp }
+    }
     override suspend fun clearAll() { items.value = emptyList() }
 }
 
