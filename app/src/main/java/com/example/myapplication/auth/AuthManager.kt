@@ -465,6 +465,9 @@ class AuthManager internal constructor(
         onComplete: (Boolean, String?) -> Unit = { _, _ -> }
     ) {
         scope.launch {
+            // Prevent rapid double taps from starting concurrent signup requests.
+            if (_isAuthLoading.value) return@launch
+
             val cleanName = name.trim()
             val cleanEmail = email.trim().lowercase()
             val cleanAddress = address.trim()
@@ -554,6 +557,17 @@ class AuthManager internal constructor(
                     ""
                 }
                 val message = when {
+                    rawErr.contains("email_address_not_authorized", ignoreCase = true) ->
+                        "Email konfirmasi ditolak oleh pengirim bawaan Supabase. Atur SMTP khusus agar registrasi dapat mengirim ke alamat Gmail."
+                    e.code() == 429 && (
+                        rawErr.contains("over_email_send_rate_limit", ignoreCase = true) ||
+                            rawErr.contains("email rate limit", ignoreCase = true)
+                    ) ->
+                        "Kuota email konfirmasi Supabase tercapai. Tunggu satu jam atau atur SMTP khusus pada project Supabase."
+                    e.code() == 429 && rawErr.contains("over_request_rate_limit", ignoreCase = true) ->
+                        "Terlalu banyak percobaan registrasi dari jaringan ini. Tunggu beberapa menit sebelum mencoba lagi."
+                    e.code() == 429 ->
+                        "Permintaan registrasi dibatasi server (HTTP 429). Tunggu beberapa menit lalu coba lagi."
                     rawErr.contains("Database error saving new user", ignoreCase = true) &&
                         (e.code() >= 500 || e.code() == 422) ->
                         "Nomor WhatsApp atau email sudah terdaftar. Periksa kembali data Anda."

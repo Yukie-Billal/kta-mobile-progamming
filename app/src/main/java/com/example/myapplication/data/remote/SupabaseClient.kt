@@ -278,13 +278,13 @@ interface SupabaseApiService {
     suspend fun createRwUnit(@Body unit: RwUnitDto): List<RwUnitDto>
 
     // Profiles
-    @GET("rest/v1/profiles?select=*,rw_units(code,name)&order=full_name.asc")
+    @GET("rest/v1/profiles?select=*,rw_units!profiles_rw_unit_id_fkey(code,name)&order=full_name.asc")
     suspend fun getProfiles(): List<ProfileDto>
 
-    @GET("rest/v1/profiles?select=*,rw_units(code,name)")
+    @GET("rest/v1/profiles?select=*,rw_units!profiles_rw_unit_id_fkey(code,name)")
     suspend fun queryProfiles(@Query("id") idQuery: String): List<ProfileDto>
 
-    @GET("rest/v1/profiles?select=*,rw_units(code,name)&role=eq.petugas&order=full_name.asc")
+    @GET("rest/v1/profiles?select=*,rw_units!profiles_rw_unit_id_fkey(code,name)&role=eq.petugas&order=full_name.asc")
     suspend fun getCouriers(): List<ProfileDto>
 
     // Waste Categories
@@ -292,10 +292,10 @@ interface SupabaseApiService {
     suspend fun getWasteCategories(): List<WasteCategoryDto>
 
     // Pickup Requests (with PostgREST embeds to avoid hardcoded resident/courier names)
-    @GET("rest/v1/pickup_requests?select=*,warga:profiles!pickup_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name)),petugas:profiles!pickup_requests_petugas_id_fkey(full_name,phone_number)&order=created_at.desc")
+    @GET("rest/v1/pickup_requests?select=*,warga:profiles!pickup_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name)),petugas:profiles!pickup_requests_petugas_id_fkey(full_name,phone_number)&order=created_at.desc")
     suspend fun getPickupRequests(): List<PickupRequestDto>
 
-    @GET("rest/v1/pickup_requests?select=*,warga:profiles!pickup_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name)),petugas:profiles!pickup_requests_petugas_id_fkey(full_name,phone_number)&order=created_at.desc")
+    @GET("rest/v1/pickup_requests?select=*,warga:profiles!pickup_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name)),petugas:profiles!pickup_requests_petugas_id_fkey(full_name,phone_number)&order=created_at.desc")
     suspend fun getPickupRequestsByWarga(@Query("warga_id") wargaIdQuery: String): List<PickupRequestDto>
 
     @POST("rest/v1/pickup_requests")
@@ -303,13 +303,13 @@ interface SupabaseApiService {
     suspend fun createPickupRequest(@Body request: Map<String, @JvmSuppressWildcards Any?>): List<PickupRequestDto>
 
     // Savings Ledger (read-only from client; writes happen via trigger & RPC)
-    @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
+    @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name))&order=created_at.desc")
     suspend fun getSavingsLedger(
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0
     ): List<SavingsLedgerDto>
 
-    @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
+    @GET("rest/v1/savings_ledger?select=*,warga:profiles!savings_ledger_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name))&order=created_at.desc")
     suspend fun getSavingsLedgerByWarga(
         @Query("warga_id") wargaIdQuery: String,
         @Query("limit") limit: Int = 50,
@@ -317,23 +317,23 @@ interface SupabaseApiService {
     ): List<SavingsLedgerDto>
 
     // Withdrawal Requests (read-only from client; writes happen via RPC)
-    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
+    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name))&order=created_at.desc")
     suspend fun getWithdrawalRequests(
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0
     ): List<WithdrawalRequestDto>
 
-    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&order=created_at.desc")
+    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name))&order=created_at.desc")
     suspend fun getWithdrawalRequestsByWarga(
         @Query("warga_id") wargaIdQuery: String,
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0
     ): List<WithdrawalRequestDto>
 
-    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&status=eq.pending&order=created_at.desc")
+    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name))&status=eq.pending&order=created_at.desc")
     suspend fun getPendingWithdrawals(): List<WithdrawalRequestDto>
 
-    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units(code,name))&status=eq.pending&order=created_at.desc")
+    @GET("rest/v1/withdrawal_requests?select=*,warga:profiles!withdrawal_requests_warga_id_fkey(full_name,phone_number,rw_unit_id,rw_units!profiles_rw_unit_id_fkey(code,name))&status=eq.pending&order=created_at.desc")
     suspend fun getPendingWithdrawalsByWarga(@Query("warga_id") wargaIdQuery: String): List<WithdrawalRequestDto>
 
     // Audit Logs (super_admin read-only)

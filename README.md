@@ -22,6 +22,8 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
 > - Skrip audit RLS/trigger/constraint: [supabase/audit.sql](supabase/audit.sql)
 > - Skrip uji RLS/RPC (staging): [supabase/tests/rls_scenarios.sql](supabase/tests/rls_scenarios.sql)
 > - Seed master data manual: [supabase/seed.sql](supabase/seed.sql)
+> - Akun uji untuk empat role (local/staging saja): [supabase/seed_test_accounts.sql](supabase/seed_test_accounts.sql)
+> - Setup satu file untuk database Supabase baru (schema + security + semua seed): [supabase/setup_complete.sql](supabase/setup_complete.sql)
 
 ### 🗄️ PostgreSQL Database Schema & Security
 1. **`rw_units`**: Master data unit RW binaan Bandung Raya (`code`, `name`, `kelurahan`, `kecamatan`, `city`, kurir penanggung jawab).

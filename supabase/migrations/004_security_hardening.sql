@@ -497,3 +497,6 @@ GRANT EXECUTE ON FUNCTION public.decide_withdrawal(uuid, boolean, text) TO authe
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM anon;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon;
+
+-- Ensure PostgREST sees the final tables, columns, grants, and RPCs after bootstrap.
+NOTIFY pgrst, 'reload schema';

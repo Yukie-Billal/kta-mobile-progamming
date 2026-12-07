@@ -3,6 +3,20 @@
 
 \echo '=== 1. STATUS RLS SEMUA TABEL PUBLIC ==='
 SELECT
+    to_regclass('public.rw_units') AS rw_units_table,
+    to_regclass('public.profiles') AS profiles_table,
+    EXISTS (
+        SELECT 1
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'auth'
+          AND c.relname = 'users'
+          AND t.tgname = 'on_auth_user_created'
+          AND NOT t.tgisinternal
+    ) AS auth_profile_trigger_installed;
+
+SELECT
     tablename,
     rowsecurity AS rls_enabled
 FROM pg_tables

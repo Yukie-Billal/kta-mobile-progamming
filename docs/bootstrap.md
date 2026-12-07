@@ -2,6 +2,16 @@
 
 Panduan ini menjelaskan urutan setup database dari nol (atau cleanup database lama), menjalankan migrasi skema, mengisi data awal RW & kategori sampah, dan mempromosikan akun `super_admin` pertama.
 
+## Cara cepat: satu file untuk proyek baru
+
+Untuk database Supabase **baru** yang masih kosong dan khusus development/staging, buka SQL Editor di dashboard proyek lalu jalankan seluruh isi [`supabase/setup_complete.sql`](../supabase/setup_complete.sql) sekaligus. File itu menggabungkan migrasi `001`–`004`, master seed, dan akun uji empat role dalam satu transaksi. Jika ada statement yang gagal, transaksi akan dibatalkan.
+
+Jangan gunakan file ini pada production: ia membuat empat akun demo dengan password bersama yang tertulis di file. Supabase juga menyarankan akun hosted dibuat lewat Auth Admin API; bagian seed akun memakai tabel internal Auth agar satu file SQL dapat menyiapkan login demo.
+
+## GitHub Actions
+
+Workflow Android membaca konfigurasi Supabase dari environment Gradle. Agar APK hasil `push` atau `workflow_dispatch` dapat login, tambahkan repository Actions secrets bernama `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di **Settings → Secrets and variables → Actions**. Workflow memvalidasi keduanya tanpa menampilkan nilainya. Build pull request tetap dapat menjalankan test tanpa secret; workflow tidak memasang APK ke emulator, hanya mengunggah artifact debug APK.
+
 ## 1. Prasyarat Akses (Jangan Simpan di Git)
 - Siapkan koneksi admin PostgreSQL via environment variable sesi `SUPABASE_DB_URL` (ambil dari *Supabase Dashboard -> Project Settings -> Database -> Connection string*).
   - **Catatan jaringan IPv4**: Host langsung `db.<project-ref>.supabase.co` hanya memiliki record IPv6 (`AAAA`). Jika dijalankan dari Windows/jaringan IPv4-only, gunakan host **Session Pooler** (`aws-0-<region>.pooler.supabase.com:5432` dengan user `postgres.<project-ref>`).
@@ -47,6 +57,25 @@ Jalankan `supabase/seed.sql` secara manual agar dropdown Unit RW di layar regist
 ```bash
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
 ```
+
+### Akun uji per role (khusus local/staging)
+
+Setelah migrasi `001`–`004` dan `seed.sql`, jalankan `supabase/seed_test_accounts.sql` hanya pada database development atau staging. Skrip ini membuat akun Auth yang emailnya sudah terkonfirmasi dan profil untuk keempat role. Email dan passwordnya memang kredensial demo yang diketahui umum; jangan pernah jalankan seed ini pada production.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Warga | `warga.test@bsb.id` | `BsbTest!2026` |
+| Petugas | `petugas.test@bsb.id` | `BsbTest!2026` |
+| Admin Gudang | `admin.test@bsb.id` | `BsbTest!2026` |
+| Super Admin | `superadmin.test@bsb.id` | `BsbTest!2026` |
+
+```bash
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed_test_accounts.sql
+```
+
+Sesudah migrasi dan seed, jalankan `supabase/audit.sql`. Pada bagian pertama, pastikan `rw_units_table` dan `profiles_table` tidak `NULL`, serta `auth_profile_trigger_installed` bernilai `true`. Jika aplikasi masih menerima `PGRST205` untuk `public.rw_units`, pastikan migrasi `002`–`004` sudah dijalankan dan muat ulang schema cache PostgREST (migrasi `004` mengirim notifikasi reload).
+
+Skrip ini menyentuh `auth.users` dan `auth.identities` untuk membentuk kredensial lokal yang dapat dipakai login langsung; Supabase dapat mengubah struktur internal tabel Auth. Untuk proyek hosted, pembuatan akun resmi dilakukan lewat Dashboard/Auth Admin API, lalu role disetel dari aplikasi Super Admin atau query admin yang terkontrol.
 
 ## 5. Registrasi & Promosi `super_admin` Pertama
 1. Buka aplikasi Android **Bank Sampah Bersinar**, masuk ke menu **Registrasi Nasabah Baru**, lalu daftarkan 1 akun asli menggunakan email aktif.
