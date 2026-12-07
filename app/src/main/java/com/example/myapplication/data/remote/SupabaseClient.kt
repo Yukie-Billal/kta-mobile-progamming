@@ -254,7 +254,7 @@ interface SupabaseApiService {
     @POST("auth/v1/signup")
     suspend fun signUpAuth(@Body body: AuthRequestDto): AuthResponseDto
 
-    @POST("auth/v1/logout")
+    @POST("auth/v1/logout?scope=local")
     suspend fun logoutAuth(@Header("Authorization") bearerAuthorization: String): retrofit2.Response<Unit>
 
     @POST("auth/v1/recover")

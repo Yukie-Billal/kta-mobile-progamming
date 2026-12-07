@@ -292,8 +292,83 @@ class AuthManagerRoleUnitTest {
 
         val logoutReq = server.takeRequest()
         assertEquals("POST", logoutReq.method)
-        assertEquals("/auth/v1/logout", logoutReq.path)
+        assertEquals("/auth/v1/logout?scope=local", logoutReq.path)
         assertEquals("Bearer jwt-petugas", logoutReq.getHeader("Authorization"))
+    }
+
+    @Test
+    fun logout_whenServerReturnsErrorOrNetworkFails_doesNotThrowAndClearsLocalState() = runTest {
+        val failureCases = listOf(
+            MockResponse().setResponseCode(401).setBody("""{"message":"Invalid JWT"}"""),
+            MockResponse().setResponseCode(500).setBody("""{"message":"Server error"}"""),
+            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)
+        )
+
+        var refreshCalled = false
+        try {
+            val dispatcher = UnconfinedTestDispatcher()
+            val authApi = SupabaseClient.createApiService(
+                baseUrl = server.url("/").toString(),
+                anonKey = "test-anon-key",
+                enableAuthenticator = true
+            )
+
+            for (failureResponse in failureCases) {
+                var cacheClearedCount = 0
+                val authManager = AuthManager.createForTest(
+                    tokenStore = tokenStore,
+                    api = authApi,
+                    userRepository = UserRepository(userDao, authApi),
+                    rwUnitRepository = RwUnitRepository(rwUnitDao, authApi),
+                    clearUserCacheAction = {
+                        cacheClearedCount++
+                        userDao.clearAll()
+                    },
+                    ioDispatcher = dispatcher,
+                    mainDispatcher = dispatcher,
+                    autoRestore = false
+                )
+                // Register after AuthManager init (which sets its own callback) to verify authenticator skips /auth/v1/logout
+                SupabaseClient.setTokenRefreshCallback {
+                    refreshCalled = true
+                    "refreshed-jwt"
+                }
+
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody("""{"access_token":"jwt-user","refresh_token":"ref-user","user":{"id":"u-1","email":"w@bsb.id"}}""")
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody("""[{"id":"u-1","full_name":"Warga","role":"warga","rw_unit_id":"rw-1"}]""")
+                )
+
+                val loginDone = CompletableDeferred<Boolean>()
+                authManager.loginWithEmail("w@bsb.id", "Password123") { ok, _ -> loginDone.complete(ok) }
+                assertTrue(loginDone.await())
+                server.takeRequest()
+                server.takeRequest()
+
+                server.enqueue(failureResponse)
+                authManager.logout().join()
+
+                assertFalse(authManager.isLoggedIn.value)
+                assertNull(authManager.currentUser.value)
+                assertEquals(UserRole.WARGA, authManager.activeRole.value)
+                assertNull(tokenStore.getAccessToken())
+                assertNull(tokenStore.getRefreshToken())
+                assertNull(SupabaseClient.getAccessToken())
+                assertEquals(1, cacheClearedCount)
+
+                val logoutReq = server.takeRequest()
+                assertEquals("/auth/v1/logout?scope=local", logoutReq.path)
+            }
+            assertFalse("Authenticator must not refresh token on /auth/v1/logout", refreshCalled)
+        } finally {
+            SupabaseClient.setTokenRefreshCallback(null)
+        }
     }
 }
 
