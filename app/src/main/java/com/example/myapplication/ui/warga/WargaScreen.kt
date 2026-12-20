@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -123,6 +124,7 @@ fun WargaScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit,
+    onEditProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
@@ -282,6 +284,7 @@ fun WargaScreen(
                         isDarkTheme = isDarkTheme,
                         onToggleTheme = onToggleTheme,
                         onLogoutClick = onLogoutClick,
+                        onEditProfile = onEditProfile,
                         onSeeCatalogClick = { selectedTab = 1 }
                     )
                     1 -> WargaCatalogTab(
@@ -483,6 +486,7 @@ private fun WargaHomeTab(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit,
+    onEditProfile: () -> Unit,
     onSeeCatalogClick: () -> Unit
 ) {
     val displayBalance = user?.balance ?: 0.0
@@ -520,6 +524,12 @@ private fun WargaHomeTab(
                             contentDescription = "Toggle Theme",
                             tint = MaterialTheme.colorScheme.primary
                         )
+                    }
+
+                    IconButton(onClick = onEditProfile) {
+
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Profil")
+
                     }
 
                     IconButton(onClick = onLogoutClick) {

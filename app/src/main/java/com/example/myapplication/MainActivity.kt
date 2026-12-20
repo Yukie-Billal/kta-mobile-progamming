@@ -21,6 +21,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.myapplication.ui.profile.ProfileDialog
+import com.example.myapplication.ui.profile.ProfileViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +45,7 @@ import com.example.myapplication.ui.warga.WargaViewModel
 
 class MainActivity : ComponentActivity() {
 
+    private val profileViewModel: ProfileViewModel by viewModels()
     private val wargaViewModel: WargaViewModel by viewModels()
     private val petugasViewModel: PetugasViewModel by viewModels()
     private val adminGudangViewModel: AdminGudangViewModel by viewModels()
@@ -60,6 +66,7 @@ class MainActivity : ComponentActivity() {
             val isAuthLoading by authManager.isAuthLoading.collectAsState()
             val rwUnits by authManager.rwUnits.collectAsState(initial = emptyList())
             val roleChangeNotice by authManager.roleChangeNotice.collectAsState()
+            var showProfile by rememberSaveable { mutableStateOf(false) }
             val globalSnackbarHostState = remember { SnackbarHostState() }
 
             LaunchedEffect(roleChangeNotice) {
@@ -127,7 +134,8 @@ class MainActivity : ComponentActivity() {
                                         viewModel = wargaViewModel,
                                         isDarkTheme = isDarkTheme,
                                         onToggleTheme = { authManager.toggleTheme() },
-                                        onLogoutClick = { authManager.logout() }
+                                        onLogoutClick = { authManager.logout() },
+                                        onEditProfile = { showProfile = true }
                                     )
                                 }
                                 UserRole.PETUGAS_LAPANGAN -> {
@@ -135,7 +143,8 @@ class MainActivity : ComponentActivity() {
                                         viewModel = petugasViewModel,
                                         isDarkTheme = isDarkTheme,
                                         onToggleTheme = { authManager.toggleTheme() },
-                                        onLogoutClick = { authManager.logout() }
+                                        onLogoutClick = { authManager.logout() },
+                                        onEditProfile = { showProfile = true }
                                     )
                                 }
                                 UserRole.ADMIN_GUDANG -> {
@@ -143,7 +152,8 @@ class MainActivity : ComponentActivity() {
                                         viewModel = adminGudangViewModel,
                                         isDarkTheme = isDarkTheme,
                                         onToggleTheme = { authManager.toggleTheme() },
-                                        onLogoutClick = { authManager.logout() }
+                                        onLogoutClick = { authManager.logout() },
+                                        onEditProfile = { showProfile = true }
                                     )
                                 }
                                 UserRole.SUPER_ADMIN -> {
@@ -151,11 +161,15 @@ class MainActivity : ComponentActivity() {
                                         viewModel = superAdminViewModel,
                                         isDarkTheme = isDarkTheme,
                                         onToggleTheme = { authManager.toggleTheme() },
-                                        onLogoutClick = { authManager.logout() }
+                                        onLogoutClick = { authManager.logout() },
+                                        onEditProfile = { showProfile = true }
                                     )
                                 }
                             }
                         }
+                    }
+                    if (isLoggedIn && showProfile) {
+                        ProfileDialog(profileViewModel) { showProfile = false }
                     }
                     SnackbarHost(
                         hostState = globalSnackbarHostState,

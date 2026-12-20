@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -74,6 +75,7 @@ fun PetugasScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit,
+    onEditProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentCourier by viewModel.currentCourier.collectAsState()
@@ -167,6 +169,12 @@ fun PetugasScreen(
                                     contentDescription = "Toggle Theme",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
+                            }
+
+                            IconButton(onClick = onEditProfile) {
+
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Profil")
+
                             }
 
                             IconButton(onClick = onLogoutClick) {

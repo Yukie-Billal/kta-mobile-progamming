@@ -82,6 +82,7 @@ fun SuperAdminScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit,
+    onEditProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentAdmin by viewModel.currentSuperAdmin.collectAsState()
@@ -239,6 +240,9 @@ fun SuperAdminScreen(
                                 )
                             }
 
+                            IconButton(onClick = onEditProfile) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Profil")
+                            }
                             IconButton(onClick = onLogoutClick) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Logout,

@@ -17,6 +17,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.POST
+import retrofit2.http.PATCH
 import retrofit2.http.PUT
 import retrofit2.http.Query
 
@@ -244,6 +245,12 @@ data class SetMyRwUnitRpcRequest(
 // ==================== Retrofit API Service ====================
 
 interface SupabaseApiService {
+    @PATCH("rest/v1/profiles")
+    @Headers("Prefer: return=representation")
+    suspend fun updateProfile(
+        @Query("id") idQuery: String,
+        @Body body: ProfileUpdateDto
+    ): List<ProfileDto>
     // GoTrue Auth API
     @POST("auth/v1/token?grant_type=password")
     suspend fun loginAuth(@Body body: AuthRequestDto): AuthResponseDto

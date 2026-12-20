@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface UserDao {
+    @Query("UPDATE users SET name = :name, phone = :phone, address = :address, rwUnitId = :unitId, rwUnitName = :unitName WHERE id = :id")
+    suspend fun updateProfileFields(id: String, name: String, phone: String, address: String, unitId: String, unitName: String)
     @Query("SELECT * FROM users ORDER BY name ASC")
     fun getAllUsers(): Flow<List<UserEntity>>
 

@@ -92,6 +92,7 @@ fun AdminGudangScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit,
+    onEditProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentAdmin by viewModel.currentAdmin.collectAsState()
@@ -260,6 +261,9 @@ fun AdminGudangScreen(
                                 )
                             }
 
+                            IconButton(onClick = onEditProfile) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Profil")
+                            }
                             IconButton(onClick = onLogoutClick) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Logout,

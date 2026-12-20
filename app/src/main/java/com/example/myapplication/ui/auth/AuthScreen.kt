@@ -764,6 +764,7 @@ private fun RegisterView(
                 )
             )
 
+            Text("Nama tidak dapat diubah setelah akun dibuat, pastikan sudah benar", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Spacer(modifier = Modifier.height(14.dp))
 
             // Form Field 2: Email Aktif

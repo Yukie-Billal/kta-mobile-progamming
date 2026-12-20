@@ -6,6 +6,7 @@ import com.example.myapplication.data.local.entities.toEntity
 import com.example.myapplication.data.model.User
 import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.remote.RemoteMappers
+import com.example.myapplication.data.remote.ProfileUpdateDto
 import com.example.myapplication.data.remote.RemoteMappers.toDomain
 import com.example.myapplication.data.remote.SetMyRwUnitRpcRequest
 import com.example.myapplication.data.remote.SetUserRoleRpcRequest
@@ -19,6 +20,14 @@ class UserRepository(
     private val userDao: UserDao,
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
+    suspend fun updateProfile(userId: String, changes: ProfileUpdateDto, unitName: String): Result<Unit> = runCatching {
+        require(userId.isNotBlank()) { "ID pengguna tidak tersedia." }
+        val updated = api.updateProfile("eq.$userId", changes).firstOrNull()
+            ?: error("Profil tidak diperbarui oleh server.")
+        userDao.updateProfileFields(userId, updated.fullName, updated.phoneNumber.orEmpty(),
+            updated.address.orEmpty(), updated.rwUnitId.orEmpty(), unitName)
+    }
+
     @Volatile
     var lastSyncStale: Boolean = false
         private set
