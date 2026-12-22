@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +102,9 @@ fun SuperAdminScreen(
     var selectedTab by remember(currentAdmin?.id) { mutableIntStateOf(0) }
     var selectedUserForRoleChange by remember { mutableStateOf<User?>(null) }
     var showAddRwDialog by remember { mutableStateOf(false) }
+    var showAddUserDialog by remember { mutableStateOf(false) }
+    var selectedUserForPasswordReset by remember { mutableStateOf<User?>(null) }
+    var accountError by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -154,6 +159,25 @@ fun SuperAdminScreen(
             }
         },
         floatingActionButton = {
+            if (selectedTab == 0) {
+                FloatingActionButton(
+                    onClick = {
+                        accountError = null
+                        showAddUserDialog = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tambah Akun", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             if (selectedTab == 1) {
                 FloatingActionButton(
                     onClick = { showAddRwDialog = true },
@@ -259,7 +283,12 @@ fun SuperAdminScreen(
                 when (selectedTab) {
                     0 -> SuperAdminUsersTab(
                         users = allUsers,
-                        onUserRoleChange = { user -> selectedUserForRoleChange = user }
+                        currentUserId = currentAdmin?.id,
+                        onUserRoleChange = { user -> selectedUserForRoleChange = user },
+                        onResetPassword = { user ->
+                            accountError = null
+                            selectedUserForPasswordReset = user
+                        }
                     )
                     1 -> SuperAdminRwTab(
                         rwUnits = rwUnits,
@@ -299,6 +328,44 @@ fun SuperAdminScreen(
         )
     }
 
+    if (showAddUserDialog) {
+        AddUserDialog(
+            rwUnits = rwUnits.filter { it.isActive },
+            isSubmitting = isSubmitting,
+            serverError = accountError,
+            onDismiss = { if (!isSubmitting) showAddUserDialog = false },
+            onSubmit = { name, email, phone, password, role, rwUnitId, address ->
+                accountError = null
+                viewModel.createAccount(name, email, phone, password, role, rwUnitId, address,
+                    onSuccess = {
+                        showAddUserDialog = false
+                        scope.launch { snackbarHostState.showSnackbar("Akun $name berhasil ditambahkan.") }
+                    },
+                    onError = { accountError = it }
+                )
+            }
+        )
+    }
+
+    selectedUserForPasswordReset?.let { user ->
+        ResetPasswordDialog(
+            userName = user.name,
+            isSubmitting = isSubmitting,
+            serverError = accountError,
+            onDismiss = { if (!isSubmitting) selectedUserForPasswordReset = null },
+            onSubmit = { newPassword ->
+                accountError = null
+                viewModel.resetPassword(user.id, newPassword,
+                    onSuccess = {
+                        selectedUserForPasswordReset = null
+                        scope.launch { snackbarHostState.showSnackbar("Kata sandi ${user.name} berhasil direset.") }
+                    },
+                    onError = { accountError = it }
+                )
+            }
+        )
+    }
+
     if (showAddRwDialog) {
         AddRwUnitDialog(
             couriers = couriers,
@@ -329,9 +396,15 @@ fun SuperAdminScreen(
 @Composable
 private fun SuperAdminUsersTab(
     users: List<User>,
-    onUserRoleChange: (User) -> Unit
+    currentUserId: String?,
+    onUserRoleChange: (User) -> Unit,
+    onResetPassword: (User) -> Unit
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Ruang bawah agar tombol "Tambah Akun" tidak menutupi kartu terakhir
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 88.dp)
+    ) {
         item {
             Text(
                 text = "Direktori Akun & Otorisasi RBAC",
@@ -435,6 +508,11 @@ private fun SuperAdminUsersTab(
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Otorisasi Role (petugas/admin/warga/super_admin)", fontWeight = FontWeight.Bold, fontSize = 10.dp.value.sp)
+                    }
+                    if (user.id != currentUserId) {
+                        TextButton(onClick = { onResetPassword(user) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Reset Kata Sandi")
+                        }
                     }
                 }
             }
@@ -557,6 +635,7 @@ private fun SuperAdminAuditLogsTab(
             ) {
                 Text(
                     text = "Audit Trail Logs System (Append-Only)",
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -567,7 +646,7 @@ private fun SuperAdminAuditLogsTab(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Muat Ulang")
+                    Text("Muat Ulang", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -587,7 +666,7 @@ private fun SuperAdminAuditLogsTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "${log.actorName} (${log.actorRole.name})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(text = "${log.actorName} (${log.actorRole.name})", modifier = Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = when (log.status) {
@@ -596,7 +675,7 @@ private fun SuperAdminAuditLogsTab(
                                 else -> MaterialTheme.colorScheme.secondaryContainer
                             }
                         ) {
-                            Text(text = log.status, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(text = log.status, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
 

@@ -113,6 +113,14 @@ class AuthManager internal constructor(
         }
     }
 
+    /** Email sesi ikut diperbarui agar sinkronisasi berikutnya tidak menampilkan email lama. */
+    fun onOwnEmailChanged(newEmail: String) {
+        val user = _currentUser.value ?: return
+        _currentUser.value = user.copy(email = newEmail)
+        val access = tokenStore.getAccessToken() ?: return
+        tokenStore.saveSession(access, tokenStore.getRefreshToken(), user.id, newEmail)
+    }
+
     fun consumeRoleChangeNotice() {
         _roleChangeNotice.value = null
     }
@@ -510,7 +518,15 @@ class AuthManager internal constructor(
                     )
                 )
 
-                val registeredId = signUpRes.user?.id
+                // Email yang sudah terdaftar dibalas 200 dengan identities kosong, tanpa email verifikasi
+                if (signUpRes.user == null && signUpRes.identities?.isEmpty() == true) {
+                    withContext(mainDispatcher) {
+                        onComplete(false, "Email sudah terdaftar! Silakan masuk menggunakan akun Anda.")
+                    }
+                    return@launch
+                }
+
+                val registeredId = signUpRes.user?.id ?: signUpRes.id
                 if (registeredId.isNullOrBlank()) {
                     withContext(mainDispatcher) {
                         onComplete(false, "Pendaftaran gagal diproses oleh server.")

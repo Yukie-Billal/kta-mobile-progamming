@@ -123,6 +123,20 @@ class PasswordRecoveryUnitTest {
     }
 
     @Test
+    fun weakPasswordAfterValidOtp_canRetryWithoutRequestingNewCode() = runTest {
+        server.enqueue(MockResponse().setBody("""{"access_token":"recovery-jwt"}"""))
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"msg":"Password is too weak"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"u-1"}"""))
+
+        assertTrue(manager.verifyOtpAndResetPassword("a@b.com", "123456", "password", "password").isFailure)
+        assertTrue(manager.verifyOtpAndResetPassword("a@b.com", "123456", "Kuat#12345", "Kuat#12345").isSuccess)
+
+        assertEquals("/auth/v1/verify", server.takeRequest().path)
+        assertEquals("/auth/v1/user", server.takeRequest().path)
+        assertEquals("/auth/v1/user", server.takeRequest().path)
+    }
+
+    @Test
     fun verifyOtpAndResetPassword_validatesMin8CharAndConfirmationLocally() = runTest {
         val shortPass = manager.verifyOtpAndResetPassword("a@b.com", "123456", "short", "short")
         assertTrue(shortPass.isFailure)

@@ -764,7 +764,7 @@ private fun RegisterView(
                 )
             )
 
-            Text("Nama tidak dapat diubah setelah akun dibuat, pastikan sudah benar", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text("Nama dapat diubah nanti lewat menu Edit Profil", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Spacer(modifier = Modifier.height(14.dp))
 
             // Form Field 2: Email Aktif
@@ -971,7 +971,7 @@ private fun RegisterView(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Role otomatis diset sebagai warga dengan Saldo Awal Rp 0 di tabel profiles.",
+                        text = "Akun baru terdaftar sebagai warga dengan saldo awal Rp 0.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF14532D),
                         fontWeight = FontWeight.Medium

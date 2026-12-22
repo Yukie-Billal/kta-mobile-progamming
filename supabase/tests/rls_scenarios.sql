@@ -50,6 +50,8 @@ BEGIN
     UPDATE public.profiles SET role = 'petugas', rw_unit_id = v_rw1 WHERE id = v_petugas;
     UPDATE public.profiles SET role = 'admin', rw_unit_id = v_rw1, current_balance = 100000 WHERE id = v_admin;
     UPDATE public.profiles SET role = 'admin', rw_unit_id = v_rw1 WHERE id = v_admin2;
+    -- Skenario "super_admin terakhir" butuh v_super sebagai satu-satunya (di-ROLLBACK di akhir).
+    UPDATE public.profiles SET role = 'admin' WHERE role = 'super_admin';
     UPDATE public.profiles SET role = 'super_admin', rw_unit_id = v_rw1 WHERE id = v_super;
     UPDATE public.profiles SET rw_unit_id = NULL WHERE id = v_warga_norw;
     UPDATE public.profiles SET current_balance = 150000 WHERE id = v_warga_a;

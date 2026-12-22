@@ -17,7 +17,6 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.POST
-import retrofit2.http.PATCH
 import retrofit2.http.PUT
 import retrofit2.http.Query
 
@@ -59,7 +58,10 @@ data class AuthResponseDto(
     @Json(name = "refresh_token") val refreshToken: String? = null,
     @Json(name = "expires_in") val expiresIn: Long? = null,
     @Json(name = "token_type") val tokenType: String? = null,
-    @Json(name = "user") val user: UserAuthDto? = null
+    @Json(name = "user") val user: UserAuthDto? = null,
+    // Signup saat verifikasi email aktif: data user ada di tingkat atas, tanpa "user" dan token
+    @Json(name = "id") val id: String? = null,
+    @Json(name = "identities") val identities: List<Any>? = null
 )
 
 // ==================== PostgREST DTOs ====================
@@ -245,12 +247,6 @@ data class SetMyRwUnitRpcRequest(
 // ==================== Retrofit API Service ====================
 
 interface SupabaseApiService {
-    @PATCH("rest/v1/profiles")
-    @Headers("Prefer: return=representation")
-    suspend fun updateProfile(
-        @Query("id") idQuery: String,
-        @Body body: ProfileUpdateDto
-    ): List<ProfileDto>
     // GoTrue Auth API
     @POST("auth/v1/token?grant_type=password")
     suspend fun loginAuth(@Body body: AuthRequestDto): AuthResponseDto
@@ -374,6 +370,16 @@ interface SupabaseApiService {
 
     @POST("rest/v1/rpc/set_user_role")
     suspend fun setUserRoleRpc(@Body body: SetUserRoleRpcRequest): retrofit2.Response<Unit>
+
+    @POST("rest/v1/rpc/update_profile")
+    suspend fun updateProfileRpc(@Body body: UpdateProfileRpcRequest): retrofit2.Response<Unit>
+
+    @GET("rest/v1/rpc/list_account_emails")
+    suspend fun listAccountEmails(): List<AccountEmailDto>
+
+    // Edge Function: operasi yang butuh service_role dijalankan di server, bukan di aplikasi
+    @POST("functions/v1/manage-accounts")
+    suspend fun manageAccount(@Body body: ManageAccountRequest): ManageAccountResponse
 
     @POST("rest/v1/rpc/update_waste_price")
     suspend fun updateWastePriceRpc(@Body body: UpdateWastePriceRpcRequest): retrofit2.Response<Unit>

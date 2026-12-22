@@ -4,7 +4,18 @@ Panduan ini menjelaskan urutan setup database dari nol (atau cleanup database la
 
 ## Cara cepat: satu file untuk proyek baru
 
-Untuk database Supabase **baru** yang masih kosong dan khusus development/staging, buka SQL Editor di dashboard proyek lalu jalankan seluruh isi [`supabase/setup_complete.sql`](../supabase/setup_complete.sql) sekaligus. File itu menggabungkan migrasi `001`–`004`, master seed, dan akun uji empat role dalam satu transaksi. Jika ada statement yang gagal, transaksi akan dibatalkan.
+Untuk database Supabase **baru** yang masih kosong dan khusus development/staging, buka SQL Editor di dashboard proyek lalu jalankan seluruh isi [`supabase/setup_complete.sql`](../supabase/setup_complete.sql) sekaligus. File itu menggabungkan migrasi `001`–`005`, master seed, dan akun uji empat role dalam satu transaksi. Jika ada statement yang gagal, transaksi akan dibatalkan. File ini dihasilkan oleh `supabase/build_setup.sh`; ubah migrasi atau seed, lalu jalankan ulang skrip tersebut.
+
+Setelah SQL berhasil:
+
+1. **Deploy Edge Function** `manage-accounts` (tambah akun, ubah email, reset kata sandi oleh super admin). Tanpa ini, ketiga fitur tersebut gagal; edit nama/no HP/alamat/unit tetap berjalan.
+   ```bash
+   npx supabase login
+   npx supabase functions deploy manage-accounts --project-ref <project-ref>
+   ```
+   Alternatif tanpa CLI: **Dashboard → Edge Functions → Deploy a new function → Via Editor**, beri nama `manage-accounts`, tempel isi [`supabase/functions/manage-accounts/index.ts`](../supabase/functions/manage-accounts/index.ts), lalu nonaktifkan **Verify JWT** (function memeriksa JWT sendiri). `service_role`/secret key tersedia otomatis di dalam function; jangan menaruhnya di aplikasi.
+2. **Atur template email Reset Password** agar menampilkan `{{ .Token }}` ([forgot-password.md](forgot-password.md)).
+3. Ganti `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di `local.properties`, lalu build ulang APK.
 
 Jangan gunakan file ini pada production: ia membuat empat akun demo dengan password bersama yang tertulis di file. Supabase juga menyarankan akun hosted dibuat lewat Auth Admin API; bagian seed akun memakai tabel internal Auth agar satu file SQL dapat menyiapkan login demo.
 
@@ -49,6 +60,7 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/001_base_schem
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/002_schema_hardening.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/003_rls_and_rpcs.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/004_security_hardening.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/005_profile_account_management.sql
 ```
 
 ## 4. Isi Master Data Awal (Unit RW & Kategori Sampah)
@@ -60,7 +72,7 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql
 
 ### Akun uji per role (khusus local/staging)
 
-Setelah migrasi `001`–`004` dan `seed.sql`, jalankan `supabase/seed_test_accounts.sql` hanya pada database development atau staging. Skrip ini membuat akun Auth yang emailnya sudah terkonfirmasi dan profil untuk keempat role. Email dan passwordnya memang kredensial demo yang diketahui umum; jangan pernah jalankan seed ini pada production.
+Setelah migrasi `001`–`005` dan `seed.sql`, jalankan `supabase/seed_test_accounts.sql` hanya pada database development atau staging. Skrip ini membuat akun Auth yang emailnya sudah terkonfirmasi dan profil untuk keempat role. Email dan passwordnya memang kredensial demo yang diketahui umum; jangan pernah jalankan seed ini pada production.
 
 | Role | Email | Password |
 | --- | --- | --- |
@@ -100,5 +112,9 @@ Skrip ini menyentuh `auth.users` dan `auth.identities` untuk membentuk kredensia
 - (Khusus database **staging**) jalankan skenario uji RLS & RPC:
   ```bash
   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_scenarios.sql
+  ```
+- (Khusus Supabase **lokal**) jalankan tes end-to-end akun & profil untuk empat role, setelah `setup_complete.sql` diterapkan pada database lokal yang bersih:
+  ```bash
+  API_URL=http://127.0.0.1:54321 ANON_KEY=<anon-lokal> MAIL_URL=http://127.0.0.1:54324 node supabase/tests/e2e_accounts.mjs
   ```
 - **Penting**: Setelah seluruh setup dan pengujian selesai, segera lakukan **rotasi password database, anon/publishable key, dan service-role key** melalui Supabase Dashboard.

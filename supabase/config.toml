@@ -1,0 +1,6 @@
+# Dipakai Supabase CLI saat deploy: npx supabase functions deploy manage-accounts
+project_id = "bank-sampah-bersinar"
+
+[functions.manage-accounts]
+# Function memeriksa JWT sendiri lewat Supabase Auth, agar bekerja dengan format key lama dan baru.
+verify_jwt = false

@@ -107,6 +107,32 @@ class AuthManagerRoleUnitTest {
         }
     }
 
+    private suspend fun register(signupBody: String): Pair<Boolean, String?> {
+        server.enqueue(MockResponse().setBody(signupBody))
+        val result = CompletableDeferred<Pair<Boolean, String?>>()
+        createAuthManager().registerWarga("Rina", "rina@bsb.id", "081355566677", "Sandi#123", "rw-1", "Jl. A") { ok, msg ->
+            result.complete(ok to msg)
+        }
+        return result.await()
+    }
+
+    @Test
+    fun registerWarga_whenEmailConfirmationRequired_reportsSuccess() = runTest {
+        val (ok, msg) = register("""{"id":"u-9","email":"rina@bsb.id","identities":[{"id":"i-1"}]}""")
+
+        assertTrue(msg, ok)
+        assertTrue(msg!!.contains("verifikasi email"))
+        assertNull(tokenStore.getAccessToken())
+    }
+
+    @Test
+    fun registerWarga_whenEmailAlreadyRegistered_reportsError() = runTest {
+        val (ok, msg) = register("""{"id":"u-9","email":"rina@bsb.id","identities":[]}""")
+
+        assertFalse(ok)
+        assertTrue(msg!!.contains("sudah terdaftar"))
+    }
+
     @Test
     fun loginWithEmail_whenProfileReturns500_cancelsLoginAndClearsToken() = runTest {
         val authManager = createAuthManager()

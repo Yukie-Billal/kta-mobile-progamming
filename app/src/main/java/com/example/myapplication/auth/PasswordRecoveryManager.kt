@@ -12,6 +12,12 @@ class PasswordRecoveryManager(
     private val api: SupabaseApiService = SupabaseClient.apiService
 ) {
 
+    // OTP hanya bisa diverifikasi sekali. Bila kata sandi baru ditolak setelah OTP benar,
+    // token pemulihan dipakai lagi supaya pengguna tidak perlu meminta kode baru.
+    private data class VerifiedOtp(val email: String, val otp: String, val token: String)
+    @Volatile
+    private var verified: VerifiedOtp? = null
+
     suspend fun requestOtp(email: String): Result<String> {
         val cleanEmail = email.trim().lowercase()
         if (cleanEmail.isBlank() || !cleanEmail.contains("@") || !cleanEmail.contains(".")) {
@@ -44,8 +50,8 @@ class PasswordRecoveryManager(
         val cleanEmail = email.trim().lowercase()
         val cleanOtp = otpToken.trim()
 
-        if (cleanOtp.length != 6 || !cleanOtp.all { it.isDigit() }) {
-            return Result.failure(IllegalArgumentException("Kode OTP harus terdiri dari 6 digit angka."))
+        if (cleanOtp.length !in OTP_LENGTHS || !cleanOtp.all { it.isDigit() }) {
+            return Result.failure(IllegalArgumentException("Masukkan seluruh angka kode OTP dari email."))
         }
         if (newPassword.length < MIN_PASSWORD_LENGTH) {
             return Result.failure(IllegalArgumentException("Kata sandi baru minimal $MIN_PASSWORD_LENGTH karakter."))
@@ -55,23 +61,25 @@ class PasswordRecoveryManager(
         }
 
         return try {
-            val verifyRes = api.verifyOtp(
-                VerifyOtpRequestDto(
-                    type = "recovery",
-                    email = cleanEmail,
-                    token = cleanOtp
-                )
-            )
-            val recoveryToken = verifyRes.accessToken
+            val recoveryToken = verified?.takeIf { it.email == cleanEmail && it.otp == cleanOtp }?.token
+                ?: api.verifyOtp(
+                    VerifyOtpRequestDto(
+                        type = "recovery",
+                        email = cleanEmail,
+                        token = cleanOtp
+                    )
+                ).accessToken
             if (recoveryToken.isNullOrBlank()) {
                 return Result.failure(IllegalStateException("Token pemulihan tidak diterima dari server."))
             }
+            verified = VerifiedOtp(cleanEmail, cleanOtp, recoveryToken)
 
             api.updateAuthUser(
                 bearerAuthorization = "Bearer $recoveryToken",
                 body = UpdatePasswordRequestDto(password = newPassword)
             )
 
+            verified = null
             // Clear any active session/recovery state so user logs in cleanly with new password
             onClearSession()
             Result.success(Unit)
@@ -81,6 +89,7 @@ class PasswordRecoveryManager(
             } catch (_: Exception) {
                 ""
             }
+            if (e.code() in listOf(401, 403)) verified = null
             val msg = when {
                 e.code() in listOf(400, 401, 403) &&
                     (rawErr.contains("expired", ignoreCase = true) ||
@@ -106,8 +115,10 @@ class PasswordRecoveryManager(
 
     companion object {
         const val MIN_PASSWORD_LENGTH = 8
+        /** Bawaan Supabase 6 digit; proyek dapat mengaturnya lebih panjang. */
+        val OTP_LENGTHS = 6..8
         const val RESEND_COOLDOWN_SECONDS = 60
         const val GENERIC_OTP_SENT_MESSAGE =
-            "Jika email terdaftar, kode OTP 6 digit telah dikirim ke kotak masuk Anda."
+            "Jika email terdaftar, kode OTP telah dikirim ke kotak masuk Anda."
     }
 }

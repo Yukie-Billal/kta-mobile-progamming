@@ -202,7 +202,7 @@ fun VerifyOtpScreen(
             }
 
             Text(
-                text = "Kode OTP (6 Digit)",
+                text = "Kode OTP",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -210,10 +210,10 @@ fun VerifyOtpScreen(
             OutlinedTextField(
                 value = otpInput,
                 onValueChange = { raw ->
-                    otpInput = raw.filter { it.isDigit() }.take(6)
+                    otpInput = raw.filter { it.isDigit() }.take(PasswordRecoveryManager.OTP_LENGTHS.last)
                     errorMessage = null
                 },
-                placeholder = { Text("Masukkan 6 digit kode dari email") },
+                placeholder = { Text("Masukkan kode dari email") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 leadingIcon = {
@@ -309,8 +309,8 @@ fun VerifyOtpScreen(
                 onClick = {
                     errorMessage = null
                     when {
-                        otpInput.length != 6 ->
-                            errorMessage = "Masukkan 6 digit kode OTP!"
+                        otpInput.length !in PasswordRecoveryManager.OTP_LENGTHS ->
+                            errorMessage = "Masukkan seluruh angka kode OTP!"
                         newPasswordInput.length < PasswordRecoveryManager.MIN_PASSWORD_LENGTH ->
                             errorMessage = "Kata sandi baru minimal 8 karakter!"
                         newPasswordInput != confirmPasswordInput ->

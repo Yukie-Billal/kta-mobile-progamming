@@ -1,7 +1,7 @@
 -- supabase/seed_test_accounts.sql
 -- TEST/DEVELOPMENT ONLY. Creates confirmed Supabase Auth users with known passwords.
 -- Do not run against production. These accounts and passwords are intentionally public.
--- Run only after migrations 001-004 and seed.sql.
+-- Run only after migrations 001-005 and seed.sql.
 
 BEGIN;
 
@@ -22,10 +22,10 @@ BEGIN
 
     FOR v_account IN
         SELECT * FROM (VALUES
-            ('warga.test@bsb.id', 'Akun Uji Warga', 'warga', '081300000001'),
-            ('petugas.test@bsb.id', 'Akun Uji Petugas', 'petugas', '081300000002'),
-            ('admin.test@bsb.id', 'Akun Uji Admin Gudang', 'admin', '081300000003'),
-            ('superadmin.test@bsb.id', 'Akun Uji Super Admin', 'super_admin', '081300000004')
+            ('warga.test@bsb.id', 'Akun Uji Warga', 'warga', '+6281300000001'),
+            ('petugas.test@bsb.id', 'Akun Uji Petugas', 'petugas', '+6281300000002'),
+            ('admin.test@bsb.id', 'Akun Uji Admin Gudang', 'admin', '+6281300000003'),
+            ('superadmin.test@bsb.id', 'Akun Uji Super Admin', 'super_admin', '+6281300000004')
         ) AS accounts(email, full_name, role, phone_number)
     LOOP
         SELECT id INTO v_user_id

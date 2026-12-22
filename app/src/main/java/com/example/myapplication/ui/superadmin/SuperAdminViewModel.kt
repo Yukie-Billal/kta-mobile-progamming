@@ -163,6 +163,45 @@ class SuperAdminViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun createAccount(
+        name: String,
+        email: String,
+        phone: String,
+        password: String,
+        role: UserRole,
+        rwUnitId: String,
+        address: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) = submitAccountChange("Gagal menambah akun.", onSuccess, onError) {
+        userRepository.createAccount(name, email, phone, password, role, rwUnitId, address)
+    }
+
+    fun resetPassword(userId: String, newPassword: String, onSuccess: () -> Unit, onError: (String) -> Unit) =
+        submitAccountChange("Gagal mereset kata sandi.", onSuccess, onError) {
+            userRepository.resetPassword(userId, newPassword)
+        }
+
+    private fun submitAccountChange(
+        fallback: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+        action: suspend () -> Result<Unit>
+    ) {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
+        viewModelScope.launch {
+            try {
+                action().onSuccess {
+                    auditRepository.syncWithSupabase(limit = AUDIT_PAGE_SIZE, offset = 0, append = false)
+                    onSuccess()
+                }.onFailure { onError(SupabaseErrorParser.parseErrorMessage(it, fallback)) }
+            } finally {
+                _isSubmitting.value = false
+            }
+        }
+    }
+
     fun addRwUnit(
         code: String,
         rwName: String,

@@ -7,7 +7,7 @@ import com.example.myapplication.auth.AuthManager
 import com.example.myapplication.auth.PhoneNormalizer
 import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.model.User
-import com.example.myapplication.data.remote.ProfileUpdateDto
+import com.example.myapplication.data.model.UserRole
 import com.example.myapplication.data.remote.SupabaseErrorParser
 import com.example.myapplication.data.repository.RwUnitRepository
 import com.example.myapplication.data.repository.UserRepository
@@ -48,30 +48,55 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun save(user: User, name: String, phone: String, address: String, unitId: String, editOther: Boolean, onSaved: () -> Unit) {
+    /** Cermin aturan can_manage_profile di database, hanya untuk tampilan. Server tetap yang memutuskan. */
+    fun canEdit(target: User): Boolean {
+        val me = currentUser.value ?: return false
+        return target.id == me.id || me.role == UserRole.SUPER_ADMIN ||
+            (me.role == UserRole.ADMIN_GUDANG && target.role in setOf(UserRole.WARGA, UserRole.PETUGAS_LAPANGAN))
+    }
+
+    fun save(
+        user: User,
+        name: String,
+        email: String,
+        currentPassword: String,
+        phone: String,
+        address: String,
+        unitId: String,
+        onSaved: () -> Unit
+    ) {
         if (_loading.value) return
+        val isSelf = currentUser.value?.id == user.id
+        val cleanEmail = email.trim().lowercase()
+        val emailChanged = cleanEmail != user.email.lowercase()
         val normalized = PhoneNormalizer.normalize(phone)?.takeIf { it.matches(Regex("""\+628\d{7,12}""")) }
-        val unit = rwUnits.value.find { it.id == unitId }
         _error.value = when {
-            editOther && currentUser.value?.role !in setOf(
-                com.example.myapplication.data.model.UserRole.ADMIN_GUDANG,
-                com.example.myapplication.data.model.UserRole.SUPER_ADMIN
-            ) -> "Akses tidak tersedia."
-            !editOther && currentUser.value?.id != user.id -> "Profil tidak tersedia."
-            editOther && name.isBlank() -> "Nama wajib diisi."
+            !canEdit(user) -> "Akses tidak tersedia."
+            name.isBlank() -> "Nama wajib diisi."
+            emailChanged && !cleanEmail.matches(Regex("""[^\s@]+@[^\s@]+\.[^\s@]+""")) -> "Format email tidak valid."
+            emailChanged && isSelf && currentPassword.isBlank() -> "Masukkan kata sandi saat ini untuk mengganti email."
             normalized == null -> "Masukkan nomor seluler Indonesia yang valid."
             address.isBlank() -> "Alamat wajib diisi."
-            unit == null -> "Pilih unit RW."
+            unitId.isBlank() && user.role in setOf(UserRole.WARGA, UserRole.PETUGAS_LAPANGAN) -> "Pilih unit RW."
             else -> null
         }
-        if (_error.value != null || normalized == null || unit == null) return
+        if (_error.value != null || normalized == null) return
         _loading.value = true
         viewModelScope.launch {
             try {
-                users.updateProfile(user.id, ProfileUpdateDto(normalized, address.trim(), unitId, if (editOther) name.trim() else null), unit.rwName)
-                    .onSuccess {
-                        onSaved()
-                    }.onFailure { _error.value = SupabaseErrorParser.parseErrorMessage(it, "Gagal menyimpan profil.") }
+                val saved = users.updateProfile(user, name.trim(), normalized, address.trim(), unitId)
+                    .onFailure { _error.value = SupabaseErrorParser.parseErrorMessage(it, "Gagal menyimpan profil.") }
+                    .getOrNull() ?: return@launch
+                if (isSelf) session.onProfileSynced(saved)
+                if (emailChanged) {
+                    users.changeEmail(saved, cleanEmail, currentPassword.takeIf { isSelf })
+                        .onFailure {
+                            _error.value = "Data lain tersimpan, tetapi email belum berubah: " +
+                                SupabaseErrorParser.parseErrorMessage(it, "Gagal mengubah email.")
+                        }.getOrNull() ?: return@launch
+                    if (isSelf) session.onOwnEmailChanged(cleanEmail)
+                }
+                onSaved()
             } finally {
                 _loading.value = false
             }

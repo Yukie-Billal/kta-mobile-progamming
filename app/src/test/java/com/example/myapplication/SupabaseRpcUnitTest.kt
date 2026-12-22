@@ -189,6 +189,7 @@ class SupabaseRpcUnitTest {
 
         server.enqueue(MockResponse().setResponseCode(204))
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]")) // list_account_emails
         val roleRes = userRepo.setUserRole("u-2", UserRole.PETUGAS_LAPANGAN)
         assertTrue(roleRes.isSuccess)
         val roleReq = server.takeRequest()

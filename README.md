@@ -41,6 +41,11 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
     - Mengunci `profiles.rw_unit_id` dari `UPDATE` langsung client; perubahan RW warga hanya lewat RPC `set_my_rw_unit` (saat tidak ada penjemputan terbuka) dan perubahan oleh `super_admin` lewat `admin_set_user_rw`.
     - Pemisahan tugas penarikan saldo: hanya `warga` yang dapat memanggil `request_withdrawal`, dan `admin`/`super_admin` dilarang menyetujui/menolak pengajuan miliknya sendiri di `decide_withdrawal`.
     - Mencabut hak `EXECUTE` seluruh fungsi `public` dari `anon` (termasuk `ALTER DEFAULT PRIVILEGES`).
+11. **Pengelolaan Akun & Profil (`005_profile_account_management.sql` + Edge Function `manage-accounts`)**:
+    - Client tidak lagi punya hak `UPDATE` langsung ke `profiles`. Nama, no HP, alamat, dan unit diubah lewat RPC `update_profile`.
+    - Siapa boleh mengubah siapa ditentukan satu fungsi, `can_manage_profile`: pemilik akun; `super_admin` untuk semua akun; `admin` hanya untuk `warga` dan `petugas`.
+    - Tambah akun dan reset kata sandi (khusus `super_admin`) serta ubah email berjalan di Edge Function `manage-accounts`. Pemilik akun wajib memasukkan kata sandi saat ini untuk mengganti email.
+    - Email akun hanya dapat dibaca `admin`/`super_admin` lewat RPC `list_account_emails`.
 
 ### ⚠️ Known Limitations (Sengaja Didokumentasikan)
 - **[S6] Visibilitas kolom `waste_categories`**: Karena seluruh pengguna yang login berbagi satu role PostgreSQL `authenticated`, hak `SELECT` per kolom di tabel `waste_categories` tidak membedakan `warga`/`petugas` vs `admin`. Kolom `factory_price_per_kg` dan `current_stock_kg` tetap dapat dibaca melalui PostgREST oleh role `authenticated`. Mitigasi penuh membutuhkan RPC `get_waste_catalog()` (`SECURITY DEFINER`) dengan pembatasan akses tabel langsung.
@@ -50,7 +55,7 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
 
 ## 🔐 Alur Autentikasi & Keamanan
 
-1. **Single-Gate Email Auth & Lupa Kata Sandi**: Masuk menggunakan email terdaftar dan kata sandi melalui Supabase GoTrue (`/auth/v1/token`). Login nomor HP belum didukung. Fitur **Lupa Kata Sandi** menggunakan alur OTP 6 digit (`/auth/v1/recover` → `/auth/v1/verify` → `PUT /auth/v1/user`) tanpa deep link.
+1. **Single-Gate Email Auth & Lupa Kata Sandi**: Masuk menggunakan email terdaftar dan kata sandi melalui Supabase GoTrue (`/auth/v1/token`). Login nomor HP belum didukung. Fitur **Lupa Kata Sandi** menggunakan alur OTP email (`/auth/v1/recover` → `/auth/v1/verify` → `PUT /auth/v1/user`) tanpa deep link.
 2. **Registrasi Nasabah Baru**: Pilihan Unit RW diambil langsung dari tabel `rw_units`. Trigger `handle_new_user` otomatis membuat profil dengan role awal `warga` dan saldo `Rp 0`.
 3. **Session Persistence & Auto-Refresh**: `access_token` dan `refresh_token` disimpan di `EncryptedSharedPreferences`, dipulihkan otomatis saat aplikasi dibuka, serta di-refresh otomatis via OkHttp `Authenticator`.
 4. **Offline Read Cache**: Jika jaringan terputus, aplikasi menampilkan data cache Room terakhir beserta banner *Mode Offline*. Perubahan saldo, stok, atau status transaksi hanya dilakukan melalui RPC server.
@@ -63,7 +68,7 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
 1. **Warga**: Melihat saldo & total berat dari `profiles`, katalog harga real-time, mengajukan penjemputan (`pickup_requests`), melihat riwayat mutasi (`savings_ledger` + `withdrawal_requests`), serta mengajukan penarikan saldo (`rpc/request_withdrawal`).
 2. **Petugas Lapangan**: Mengambil tugas pending di RW-nya (`rpc/assign_courier`) dan melakukan validasi timbangan per kategori (`rpc/complete_pickup`).
 3. **Admin Gudang**: Memantau stok gudang dari `waste_categories`, mengirim stok ke pabrik (`rpc/ship_to_factory`), mengubah harga warga/pabrik (`rpc/update_waste_price`), memverifikasi penarikan saldo (`rpc/decide_withdrawal`), dan menugaskan kurir (`rpc/assign_courier`).
-4. **Super Admin**: Mengelola otorisasi role pengguna (`rpc/set_user_role`), mengelola master data `rw_units`, dan memantau `audit_logs` (*append-only*).
+4. **Super Admin**: Menambah akun dan mereset kata sandi (`functions/v1/manage-accounts`), mengelola otorisasi role pengguna (`rpc/set_user_role`), mengelola master data `rw_units`, dan memantau `audit_logs` (*append-only*).
 
 ---
 
@@ -92,7 +97,7 @@ SUPABASE_ANON_KEY=<publishable-or-anon-key>
    ```bash
    ./gradlew :app:assembleDebug
    ```
-5. (Staging DB) Verifikasi skenario RLS & RPC setelah menjalankan migrasi `001`–`004`:
+5. (Staging DB) Verifikasi skenario RLS & RPC setelah menjalankan migrasi `001`–`005`:
    ```bash
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_scenarios.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/audit.sql

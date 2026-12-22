@@ -23,9 +23,13 @@ Buka **Supabase Dashboard → Authentication → Email Templates → Reset Passw
 
 ## 3. Alur API GoTrue di Aplikasi Android
 1. **Kirim OTP**: `POST /auth/v1/recover` dengan body `{"email": "..."}`.
-   - Aplikasi selalu menampilkan pesan generik: *"Jika email terdaftar, kode OTP telah dikirim ke email Anda."* (mencegah enumerasi akun).
+   - Aplikasi selalu menampilkan pesan generik: *"Jika email terdaftar, kode OTP telah dikirim ke kotak masuk Anda."* (mencegah enumerasi akun).
    - Tombol kirim ulang memiliki cooldown **60 detik**.
 2. **Verifikasi OTP**: `POST /auth/v1/verify` dengan body `{"type": "recovery", "email": "...", "token": "<6-digit>"}`.
-   - Mengembalikan `access_token` sementara khusus sesi pemulihan.
+   - Mengembalikan `access_token` sementara khusus sesi pemulihan. Bila kata sandi baru ditolak karena lemah, token ini dipakai lagi sehingga pengguna tidak perlu meminta kode baru.
+   - Aplikasi menerima kode 6–8 digit, sesuai pengaturan **OTP length** di proyek Supabase.
 3. **Perbarui Kata Sandi**: `PUT /auth/v1/user` dengan header `Authorization: Bearer <recovery_access_token>` dan body `{"password": "<sandi_baru_min_8_karakter>"}`.
    - Setelah berhasil, aplikasi membersihkan sesi/token recovery (`logout`) dan mengarahkan pengguna kembali ke layar Login untuk masuk dengan kata sandi baru.
+
+## 4. Akun Tanpa Kotak Masuk Asli
+Akun uji `*.test@bsb.id` tidak memiliki kotak masuk, jadi OTP-nya tidak dapat diterima di proyek hosted. Gunakan akun dengan email asli untuk menguji alur ini, atau **Super Admin → Akun & Role → Reset Kata Sandi** untuk mengatur kata sandi baru langsung (lewat Edge Function `manage-accounts`, tercatat di audit log).

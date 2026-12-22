@@ -102,7 +102,7 @@ fun ForgotPasswordScreen(
                         color = Color.White
                     )
                     Text(
-                        text = "Pemulihan akun dengan kode OTP 6 digit",
+                        text = "Pemulihan akun dengan kode OTP",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.85f)
                     )
@@ -169,7 +169,7 @@ fun ForgotPasswordScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Masukkan email akun Anda. Kami akan mengirimkan kode OTP 6 digit untuk mengatur ulang kata sandi.",
+                        text = "Masukkan email akun Anda. Kami akan mengirimkan kode OTP untuk mengatur ulang kata sandi.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF14532D),
                         fontWeight = FontWeight.Medium

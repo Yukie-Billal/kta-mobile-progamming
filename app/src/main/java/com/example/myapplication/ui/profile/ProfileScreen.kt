@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -60,7 +61,7 @@ fun ProfileDialog(viewModel: ProfileViewModel, onClose: () -> Unit) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                 if (listOpen && selectedId == null && admin) {
-                    UserList(users, current?.id, loading, onRefresh = { viewModel.refreshUsers() }) {
+                    UserList(users.filter { viewModel.canEdit(it) }, current?.id, loading, onRefresh = { viewModel.refreshUsers() }) {
                         viewModel.clearError()
                         notice = null
                         selectedId = it.id
@@ -71,9 +72,9 @@ fun ProfileDialog(viewModel: ProfileViewModel, onClose: () -> Unit) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         key(target.id, selectedId != null) {
-                            ProfileForm(target, units, selectedId != null, loading, onSave = { name, phone, address, unit ->
+                            ProfileForm(target, units, target.id == current?.id, loading, onSave = { name, email, password, phone, address, unit ->
                                 notice = null
-                                viewModel.save(target, name, phone, address, unit, selectedId != null) {
+                                viewModel.save(target, name, email, password, phone, address, unit) {
                                     notice = "Profil berhasil disimpan."
                                     if (selectedId != null) selectedId = null
                                 }
@@ -96,16 +97,28 @@ fun ProfileDialog(viewModel: ProfileViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun ProfileForm(user: User, units: List<RwUnit>, editOther: Boolean, loading: Boolean,
-    onSave: (String, String, String, String) -> Unit) {
+private fun ProfileForm(user: User, units: List<RwUnit>, isSelf: Boolean, loading: Boolean,
+    onSave: (name: String, email: String, currentPassword: String, phone: String, address: String, unitId: String) -> Unit) {
     var name by rememberSaveable(user.id) { mutableStateOf(user.name) }
+    var email by rememberSaveable(user.id, user.email) { mutableStateOf(user.email) }
+    var currentPassword by remember(user.id, user.email) { mutableStateOf("") }
     var phone by rememberSaveable(user.id) { mutableStateOf(user.phone) }
     var address by rememberSaveable(user.id) { mutableStateOf(user.address) }
     var unitId by rememberSaveable(user.id) { mutableStateOf(user.rwUnitId) }
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(name, { name = it }, label = { Text("Nama lengkap") },
-            readOnly = !editOther, enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
+            enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(email, { email = it }, label = { Text("Email") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (isSelf && email.trim().lowercase() != user.email.lowercase()) {
+            OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("Kata sandi saat ini") },
+                supportingText = { Text("Diperlukan untuk mengganti email") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
         OutlinedTextField(phone, { phone = it }, label = { Text("Nomor telepon") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -125,7 +138,7 @@ private fun ProfileForm(user: User, units: List<RwUnit>, editOther: Boolean, loa
         }
         OutlinedTextField(address, { address = it }, label = { Text("Alamat") },
             enabled = !loading, minLines = 3, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { onSave(name, phone, address, unitId) }, enabled = !loading,
+        Button(onClick = { onSave(name, email, currentPassword, phone, address, unitId) }, enabled = !loading,
             modifier = Modifier.fillMaxWidth()) { Text("Simpan Profil") }
     }
 }
